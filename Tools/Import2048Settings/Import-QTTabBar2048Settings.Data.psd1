@@ -363,7 +363,7 @@
             'TaskBarDblClickEnabled:bool', 'DesktopDblClickEnabled:bool', 'LockMenu:bool', 'TitleBackground:bool',
             'IncludeGroup:bool', 'IncludeRecentTab:bool', 'IncludeApplication:bool', 'IncludeRecentFile:bool',
             'OneClickMenu:bool', 'EnableAppShortcuts:bool', 'Width:int', 'lstSelectedIndex:int',
-            'OneClickMenuOnDesktop:bool'
+            'OneClickMenuOnDesktop:bool', 'TitleImageFile:string', 'TitleImageSizingMargin:Padding', 'MenuOpacity:int'
         )
     }
     # Fork enums stored by member name (REG_SZ).

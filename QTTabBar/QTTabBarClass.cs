@@ -4119,7 +4119,7 @@ namespace QTTabBarLib {
                             if(tabControl1.TabCount > 0) {
                                 return true;
                             }
-                            QTUtility.SaveClosing(closingPaths);
+                            SaveClosingTabs(closingPaths);
                             return false;
                         }
                         Keys modifierKeys = ModifierKeys;
@@ -4128,7 +4128,7 @@ namespace QTTabBarLib {
                                 closingPaths.Add(item2.CurrentPath);
                                 AddToHistory(item2);
                             }
-                            QTUtility.SaveClosing(closingPaths);
+                            SaveClosingTabs(closingPaths);
                             return false;
                         }
                         if(modifierKeys == Keys.Control) {
@@ -4141,12 +4141,19 @@ namespace QTTabBarLib {
                         if(tabControl1.TabCount > 0) {
                             return true;
                         }
-                        QTUtility.SaveClosing(closingPaths);
+                        SaveClosingTabs(closingPaths);
                         return false;
                     }
             }
-            QTUtility.SaveClosing(closingPaths);
+            SaveClosingTabs(closingPaths);
             return false;
+        }
+
+        // The tabs the next window gets back. Not from a Control Panel window: it lives in Explorer's
+        // Control Panel process, apart from the folder windows, and closing it must not replace their tabs.
+        private void SaveClosingTabs(List<string> closingPaths) {
+            if(fControlPanelWindow) return;
+            QTUtility.SaveClosing(closingPaths);
         }
 
         internal static int HandleDragEnter(IntPtr hDrop, out string strDraggingDrive, out string strDraggingStartPath) {

@@ -1119,6 +1119,10 @@ namespace QTTabBarLib {
             public bool EnableAppShortcuts       { get; set; }
             // A single click on an empty spot of the desktop opens the menu (2048's 1ClickMenuOnDesktop).
             public bool OneClickMenuOnDesktop    { get; set; }
+            // 2048's desktop tool skin: an image for the title rows, its sizing margin, the menus' opacity.
+            public string TitleImageFile         { get; set; }
+            public Padding TitleImageSizingMargin { get; set; }
+            public int MenuOpacity               { get; set; }
             public int Width                     { get; set; }
             public int lstSelectedIndex          { get; set; } /* Last selected menu item. */
             public _Desktop() {
@@ -1140,6 +1144,9 @@ namespace QTTabBarLib {
                 IncludeRecentFile = true;
                 OneClickMenu = false;
                 OneClickMenuOnDesktop = false;
+                TitleImageFile = "";
+                TitleImageSizingMargin = new Padding(1);
+                MenuOpacity = 255;
                 EnableAppShortcuts = true;
                 Width = 80;
 

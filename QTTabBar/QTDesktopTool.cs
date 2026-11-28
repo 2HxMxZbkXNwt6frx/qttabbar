@@ -19,6 +19,9 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Drawing.Imaging;
+using System.Text.RegularExpressions;
 using System.IO;
 using System.Linq;
 using System.Media;
@@ -93,6 +96,9 @@ namespace QTTabBarLib {
                                   tsmiOnRecentFile,
                                   tsmiOneClick,
                                   tsmiOneClickDesktop,
+                                  tsmiTitleImage,
+                                  tsmiTitleImageNone,
+                                  tsmiOpacity,
                                   tsmiAppKeys;
 
         private ToolStripMenuItem tsmiExperimental;
@@ -289,6 +295,18 @@ namespace QTTabBarLib {
             tsmiOnRecentFile = new ToolStripMenuItem();
             tsmiOneClick = new ToolStripMenuItem();
             tsmiOneClickDesktop = new ToolStripMenuItem();
+            tsmiTitleImage = new ToolStripMenuItem();
+            tsmiTitleImageNone = new ToolStripMenuItem();
+            tsmiOpacity = new ToolStripMenuItem();
+            foreach(int percent in new[] { 100, 95, 90, 85, 80, 70, 60 }) {
+                tsmiOpacity.DropDownItems.Add(new ToolStripMenuItem(percent + "%") { Tag = percent });
+            }
+            tsmiOpacity.DropDownItemClicked += tsmiOpacity_DropDownItemClicked;
+            tsmiOpacity.DropDownOpening += (sender, e) => {
+                foreach(ToolStripMenuItem item in tsmiOpacity.DropDownItems) {
+                    item.Checked = Math.Abs((int)item.Tag * 255 / 100 - Config.Desktop.MenuOpacity) <= 3;
+                }
+            };
             tsmiAppKeys = new ToolStripMenuItem();
             tsmiOnGroup.Checked = Config.Desktop.IncludeGroup;
             tsmiOnHistory.Checked = Config.Desktop.IncludeRecentTab;
@@ -309,10 +327,14 @@ namespace QTTabBarLib {
                     tsmiTaskBar, tsmiDesktop, tsmiOneClickDesktop, new ToolStripSeparator(),
                     tsmiOnGroup, tsmiOnHistory, tsmiOnUserApps, tsmiOnRecentFile,
                     new ToolStripSeparator(),
-                    tsmiLockItems, tsmiVSTitle, tsmiOneClick, tsmiAppKeys, tsmiExperimental
+                    tsmiLockItems, tsmiVSTitle, tsmiTitleImage, tsmiTitleImageNone, tsmiOpacity, tsmiOneClick, tsmiAppKeys, tsmiExperimental
             });
             contextMenuForSetting.ItemClicked += contextMenuForSetting_ItemClicked;
+            contextMenuForSetting.Opening += (sender, e) => tsmiTitleImageNone.Enabled = Config.Desktop.TitleImageFile.Length > 0;
             RefreshStringResources();
+            TitleMenuItem.SetSkin(Config.Desktop.TitleImageFile, Config.Desktop.TitleImageSizingMargin);
+            ApplyMenuOpacity();
+            ApplySkinRenderer();
 
             //
             // QTCoTaskBar
@@ -1216,6 +1238,7 @@ namespace QTTabBarLib {
                 tsmiVSTitle.Checked = !tsmiVSTitle.Checked;
 
                 TitleMenuItem.DrawBackground = tsmiVSTitle.Checked;
+                ApplySkinRenderer();
             }
             else if(e.ClickedItem == tsmiOneClick) {
                 tsmiOneClick.Checked = !tsmiOneClick.Checked;
@@ -1223,11 +1246,85 @@ namespace QTTabBarLib {
             else if(e.ClickedItem == tsmiOneClickDesktop) {
                 tsmiOneClickDesktop.Checked = !tsmiOneClickDesktop.Checked;
             }
+            else if(e.ClickedItem == tsmiTitleImage) {
+                // After the menu has closed: the dialog would otherwise sit under it.
+                BeginInvoke(new MethodInvoker(ChooseTitleImage));
+                return;
+            }
+            else if(e.ClickedItem == tsmiTitleImageNone) {
+                Config.Desktop.TitleImageFile = "";
+                TitleMenuItem.SetSkin("", Config.Desktop.TitleImageSizingMargin);
+                ApplySkinRenderer();
+            }
+            else if(e.ClickedItem == tsmiOpacity) {
+                return;
+            }
             else if(e.ClickedItem == tsmiAppKeys) {
                 tsmiAppKeys.Checked = !tsmiAppKeys.Checked;
             }
 
             SaveSetting();
+        }
+
+        private void tsmiOpacity_DropDownItemClicked(object sender, ToolStripItemClickedEventArgs e) {
+            if(!(e.ClickedItem.Tag is int)) return;
+            Config.Desktop.MenuOpacity = (int)e.ClickedItem.Tag * 255 / 100;
+            ApplyMenuOpacity();
+            SaveSetting();
+        }
+
+        private void ApplyMenuOpacity() {
+            double opacity = Math.Max(0.2, Math.Min(1.0, Config.Desktop.MenuOpacity / 255.0));
+            foreach(ToolStripDropDown dropDown in new ToolStripDropDown[] { contextMenu, ddmrGroups, ddmrHistory, ddmrUserapps, ddmrRecentFile }) {
+                if(dropDown != null) dropDown.Opacity = opacity;
+            }
+        }
+
+        // A 2048 desktop tool image. 2048 skin files carry their sizing margin in the name, as in
+        // "..._Desktop_{1, 1, 1, 1}.png" (left, top, right, bottom).
+        private void ChooseTitleImage() {
+            try {
+                using(System.Windows.Forms.OpenFileDialog ofd = new System.Windows.Forms.OpenFileDialog()) {
+                    ofd.Title = QTUtility.IsJapanese ? "デスクトップ メニューの見出しの画像" : "Image for the desktop menu's title rows";
+                    ofd.Filter = (QTUtility.IsJapanese ? "画像" : "Images") + " (*.png;*.bmp;*.gif;*.jpg)|*.png;*.bmp;*.gif;*.jpg";
+                    string current = Config.Desktop.TitleImageFile;
+                    if(current.Length > 0 && File.Exists(current)) {
+                        ofd.InitialDirectory = Path.GetDirectoryName(current);
+                        ofd.FileName = Path.GetFileName(current);
+                    }
+                    else {
+                        ofd.InitialDirectory = Environment.GetFolderPath(Environment.SpecialFolder.MyPictures);
+                    }
+                    PInvoke.SetForegroundWindow(fHostedWithoutTaskbar ? foregroundHolder.Handle : hwndShellTray);
+                    if(ofd.ShowDialog() != DialogResult.OK) return;
+                    Padding margin = new Padding(1);
+                    Match m = Regex.Match(Path.GetFileNameWithoutExtension(ofd.FileName), @"\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}");
+                    if(m.Success) {
+                        margin = new Padding(int.Parse(m.Groups[1].Value), int.Parse(m.Groups[2].Value),
+                                int.Parse(m.Groups[3].Value), int.Parse(m.Groups[4].Value));
+                    }
+                    if(!TitleMenuItem.SetSkin(ofd.FileName, margin)) {
+                        MessageBox.Show(QTUtility.IsJapanese
+                                ? "この画像は使えません。2048 のデスクトップ ツール用の画像（左に 16 px の記号の列、右に通常とマウスを乗せたときの背景を上下に並べたもの）を選んでください。"
+                                : "This image can't be used. Choose a 2048 desktop tool image: a 16 px column of signs on the left, and the normal and hot backgrounds one above the other on the right.",
+                                "QTTabBar");
+                        TitleMenuItem.SetSkin(Config.Desktop.TitleImageFile, Config.Desktop.TitleImageSizingMargin);
+                        return;
+                    }
+                    Config.Desktop.TitleImageFile = ofd.FileName;
+                    Config.Desktop.TitleImageSizingMargin = margin;
+                    if(!tsmiVSTitle.Checked) {
+                        // The image is the title rows' background, which this switch turns on.
+                        tsmiVSTitle.Checked = true;
+                        TitleMenuItem.DrawBackground = true;
+                    }
+                    ApplySkinRenderer();
+                    SaveSetting();
+                }
+            }
+            catch(Exception ex) {
+                QTUtility2.MakeErrorLog(ex, "QTDesktopTool.ChooseTitleImage");
+            }
         }
 
         private void RefreshStringResources() {
@@ -1239,6 +1336,9 @@ namespace QTTabBarLib {
             tsmiVSTitle.Text = ResTaskbar[3];
             tsmiOneClick.Text = ResTaskbar[4];
             tsmiOneClickDesktop.Text = QTUtility.IsJapanese ? "デスクトップ (1 クリック)" : "Desktop (one click)";
+            tsmiTitleImage.Text = QTUtility.IsJapanese ? "見出しの画像..." : "Title image...";
+            tsmiTitleImageNone.Text = QTUtility.IsJapanese ? "見出しの画像を使わない" : "No title image";
+            tsmiOpacity.Text = QTUtility.IsJapanese ? "不透明度" : "Opacity";
             tsmiAppKeys.Text = ResTaskbar[5];
 
             string[] titles = QTUtility.TextResourcesDic["TaskBar_Titles"];
@@ -1689,6 +1789,7 @@ namespace QTTabBarLib {
                 if(contextMenu.Items.Count > 0) contextMenu.Items.Add(tssSettings);
                 contextMenu.Items.Add(tsmiSettings);
             }
+            ApplySkinRenderer();
 
             ddmrUserapps.ResumeLayout();
             ddmrHistory.ResumeLayout();
@@ -2122,10 +2223,205 @@ namespace QTTabBarLib {
 
         #region ---------- Inner Classes ----------
 
+        // The item rows of the desktop menus in the skin's colors: its title background a shade
+        // lighter (or darker) behind the items, its hot image behind the selected item.
+        private sealed class SkinMenuRenderer : ToolStripSystemRenderer {
+            private static Color Mix(Color a, Color b, double f) {
+                return Color.FromArgb(
+                        (int)(a.R + (b.R - a.R) * f), (int)(a.G + (b.G - a.G) * f), (int)(a.B + (b.B - a.B) * f));
+            }
+
+            private static Color Back { get { return Mix(TitleMenuItem.SkinBackColor, TitleMenuItem.SkinTextColor, 0.07); } }
+
+            // Menus that open from these items (folders, application folders) get the same look.
+            private void Spread(ToolStripItem item) {
+                ToolStripDropDownItem dropDownItem = item as ToolStripDropDownItem;
+                if(dropDownItem != null && dropDownItem.HasDropDownItems && dropDownItem.DropDown.Renderer != this
+                        && !(dropDownItem.DropDown is ContextMenuStripEx)) {
+                    dropDownItem.DropDown.Renderer = this;
+                }
+            }
+
+            protected override void OnRenderToolStripBackground(ToolStripRenderEventArgs e) {
+                using(SolidBrush brush = new SolidBrush(Back)) {
+                    e.Graphics.FillRectangle(brush, e.AffectedBounds);
+                }
+            }
+
+            protected override void OnRenderToolStripBorder(ToolStripRenderEventArgs e) {
+                using(Pen pen = new Pen(Mix(TitleMenuItem.SkinBackColor, TitleMenuItem.SkinTextColor, 0.25))) {
+                    e.Graphics.DrawRectangle(pen, 0, 0, e.ToolStrip.Width - 1, e.ToolStrip.Height - 1);
+                }
+            }
+
+            protected override void OnRenderImageMargin(ToolStripRenderEventArgs e) {
+                using(SolidBrush brush = new SolidBrush(Back)) {
+                    e.Graphics.FillRectangle(brush, e.AffectedBounds);
+                }
+            }
+
+            protected override void OnRenderMenuItemBackground(ToolStripItemRenderEventArgs e) {
+                Spread(e.Item);
+                if(e.Item.Selected && e.Item.Enabled) {
+                    TitleMenuItem.DrawSkinBackground(e.Graphics, new Rectangle(2, 0, e.Item.Width - 3, e.Item.Height), true);
+                }
+            }
+
+            protected override void OnRenderItemText(ToolStripItemTextRenderEventArgs e) {
+                if(!e.Item.Enabled) {
+                    e.TextColor = Mix(TitleMenuItem.SkinBackColor, TitleMenuItem.SkinTextColor, 0.45);
+                }
+                else {
+                    e.TextColor = e.Item.Selected ? TitleMenuItem.SkinTextHotColor : TitleMenuItem.SkinTextColor;
+                }
+                if(e.Item.RightToLeft == RightToLeft.No) {
+                    Rectangle textRectangle = e.TextRectangle;
+                    textRectangle.X -= 6;   // as VistaMenuRenderer, so that the rows keep their layout
+                    e.TextRectangle = textRectangle;
+                }
+                e.TextFormat |= TextFormatFlags.NoPrefix;
+                base.OnRenderItemText(e);
+            }
+
+            protected override void OnRenderItemImage(ToolStripItemImageRenderEventArgs e) {
+                QMenuItem item = e.Item as QMenuItem;
+                if(item != null && item.IsCut && e.ImageRectangle != Rectangle.Empty && e.Image != null) {
+                    ColorMatrix matrix = new ColorMatrix { Matrix33 = 0.5f };
+                    using(ImageAttributes attributes = new ImageAttributes()) {
+                        attributes.SetColorMatrix(matrix);
+                        Size size = e.Image.Size;
+                        e.Graphics.DrawImage(e.Image, e.ImageRectangle, 0, 0, size.Width, size.Height, GraphicsUnit.Pixel, attributes);
+                    }
+                    return;
+                }
+                base.OnRenderItemImage(e);
+            }
+
+            protected override void OnRenderArrow(ToolStripArrowRenderEventArgs e) {
+                e.ArrowColor = e.Item.Enabled
+                        ? (e.Item.Selected ? TitleMenuItem.SkinTextHotColor : TitleMenuItem.SkinTextColor)
+                        : Mix(TitleMenuItem.SkinBackColor, TitleMenuItem.SkinTextColor, 0.45);
+                base.OnRenderArrow(e);
+            }
+
+            protected override void OnRenderSeparator(ToolStripSeparatorRenderEventArgs e) {
+                int y = e.Item.Height / 2;
+                using(Pen pen = new Pen(Mix(TitleMenuItem.SkinBackColor, TitleMenuItem.SkinTextColor, 0.2))) {
+                    e.Graphics.DrawLine(pen, 4, y, e.Item.Width - 4, y);
+                }
+            }
+        }
+
+        private SkinMenuRenderer skinRenderer;
+        private ToolStripRenderer defaultMenuRenderer;
+
+        // The skin renderer on the desktop menus while a title image is in use and drawn.
+        private void ApplySkinRenderer() {
+            if(contextMenu == null) return;
+            if(defaultMenuRenderer == null) defaultMenuRenderer = contextMenu.Renderer;
+            bool fSkin = TitleMenuItem.HasSkin && tsmiVSTitle.Checked;
+            if(fSkin && skinRenderer == null) skinRenderer = new SkinMenuRenderer();
+            ToolStripRenderer renderer = fSkin ? (ToolStripRenderer)skinRenderer : defaultMenuRenderer;
+            foreach(ToolStripDropDown dropDown in new ToolStripDropDown[] { contextMenu, ddmrGroups, ddmrHistory, ddmrUserapps, ddmrRecentFile }) {
+                if(dropDown != null) SetRenderer(dropDown, renderer, 0);
+            }
+        }
+
+        private static void SetRenderer(ToolStripDropDown dropDown, ToolStripRenderer renderer, int depth) {
+            if(dropDown.Renderer != renderer) dropDown.Renderer = renderer;
+            if(depth > 8) return;
+            foreach(ToolStripItem item in dropDown.Items) {
+                ToolStripDropDownItem dropDownItem = item as ToolStripDropDownItem;
+                if(dropDownItem != null && dropDownItem.HasDropDownItems && !(dropDownItem.DropDown is ContextMenuStripEx)) {
+                    SetRenderer(dropDownItem.DropDown, renderer, depth + 1);
+                }
+            }
+        }
+
         private sealed class TitleMenuItem : ToolStripMenuItem {
             private static StringFormat sf;
             private static Bitmap bmpTitle;
             public static bool DrawBackground { private get; set; }
+
+            // 2048 desktop tool image: on the left a 16 px column of signs (top: closed title, below:
+            // opened title), on the right the row background, normal above hot, each half the height.
+            private const int SkinSignWidth = 16;
+            private static Bitmap bmpSkin;
+            private static Padding skinMargin;
+            private static Color clrSkinText, clrSkinTextHot;
+            internal static Color SkinBackColor { get; private set; }
+            internal static Color SkinTextColor { get { return clrSkinText; } }
+            internal static Color SkinTextHotColor { get { return clrSkinTextHot; } }
+            internal static bool HasSkin { get { return bmpSkin != null; } }
+            private static bool fSkinSignClosed, fSkinSignOpened;
+
+            // Loads the image; false (and no skin) if the file is missing or not in that layout.
+            public static bool SetSkin(string path, Padding margin) {
+                Bitmap old = bmpSkin;
+                bmpSkin = null;
+                if(old != null) old.Dispose();
+                if(string.IsNullOrEmpty(path) || !File.Exists(path)) return false;
+                try {
+                    Bitmap bmp;
+                    using(FileStream fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                    using(Image img = Image.FromStream(fs)) {
+                        bmp = new Bitmap(img);  // a copy: the file stays free
+                    }
+                    int w = bmp.Width - SkinSignWidth, h = bmp.Height / 2;
+                    if(w < 3 || h < 3) {
+                        bmp.Dispose();
+                        return false;
+                    }
+                    skinMargin = new Padding(
+                            Math.Min(Math.Max(margin.Left, 0), w / 2), Math.Min(Math.Max(margin.Top, 0), h / 2),
+                            Math.Min(Math.Max(margin.Right, 0), w / 2), Math.Min(Math.Max(margin.Bottom, 0), h / 2));
+                    SkinBackColor = bmp.GetPixel(SkinSignWidth + w / 2, h / 2);
+                    clrSkinText = TextColorOn(SkinBackColor);
+                    clrSkinTextHot = TextColorOn(bmp.GetPixel(SkinSignWidth + w / 2, h + h / 2));
+                    fSkinSignClosed = HasPixels(bmp, new Rectangle(0, 0, SkinSignWidth, Math.Min(16, bmp.Height)));
+                    fSkinSignOpened = bmp.Height >= 32 && HasPixels(bmp, new Rectangle(0, 16, SkinSignWidth, 16));
+                    bmpSkin = bmp;
+                    return true;
+                }
+                catch(Exception ex) {
+                    QTUtility2.MakeErrorLog(ex, "TitleMenuItem.SetSkin");
+                    return false;
+                }
+            }
+
+            private static Color TextColorOn(Color back) {
+                return back.R * 299 + back.G * 587 + back.B * 114 < 128000 ? Color.White : Color.Black;
+            }
+
+            private static bool HasPixels(Bitmap bmp, Rectangle rct) {
+                for(int y = rct.Top; y < rct.Bottom; y++) {
+                    for(int x = rct.Left; x < rct.Right; x++) {
+                        if(bmp.GetPixel(x, y).A != 0) return true;
+                    }
+                }
+                return false;
+            }
+
+            internal static void DrawSkinBackground(Graphics g, Rectangle dst, bool fHot) {
+                int w = bmpSkin.Width - SkinSignWidth, h = bmpSkin.Height / 2;
+                Rectangle src = new Rectangle(SkinSignWidth, fHot ? h : 0, w, h);
+                Padding m = skinMargin;
+                int[] sx = { src.Left, src.Left + m.Left, src.Right - m.Right, src.Right };
+                int[] sy = { src.Top, src.Top + m.Top, src.Bottom - m.Bottom, src.Bottom };
+                int[] dx = { dst.Left, dst.Left + m.Left, dst.Right - m.Right, dst.Right };
+                int[] dy = { dst.Top, dst.Top + m.Top, dst.Bottom - m.Bottom, dst.Bottom };
+                using(ImageAttributes ia = new ImageAttributes()) {
+                    ia.SetWrapMode(WrapMode.TileFlipXY);   // no blurred seams where a part is stretched
+                    for(int row = 0; row < 3; row++) {
+                        for(int col = 0; col < 3; col++) {
+                            int sw = sx[col + 1] - sx[col], sh = sy[row + 1] - sy[row];
+                            Rectangle d = Rectangle.FromLTRB(dx[col], dy[row], dx[col + 1], dy[row + 1]);
+                            if(sw <= 0 || sh <= 0 || d.Width <= 0 || d.Height <= 0) continue;
+                            g.DrawImage(bmpSkin, d, sx[col], sy[row], sw, sh, GraphicsUnit.Pixel, ia);
+                        }
+                    }
+                }
+            }
 
             private Bitmap bmpArrow_Cls, bmpArrow_Opn;
             public MenuGenre Genre { get; private set; }
@@ -2164,6 +2460,27 @@ namespace QTTabBarLib {
             }
 
             protected override void OnPaint(PaintEventArgs e) {
+                if(DrawBackground && bmpSkin != null) {
+                    Rectangle rct = new Rectangle(1, 0, Bounds.Width - 1, Bounds.Height);
+                    DrawSkinBackground(e.Graphics, rct, Selected);
+                    Color clrText = Selected ? clrSkinTextHot : clrSkinText;
+                    if(HasDropDownItems) {
+                        int y = Math.Max((rct.Height - 8) / 2, 0);
+                        using(SolidBrush sb = new SolidBrush(Color.FromArgb(Selected ? 255 : 160, clrText))) {
+                            Point p = new Point(rct.Width - 15, y);
+                            e.Graphics.FillPolygon(sb, new[] { p, new Point(p.X, p.Y + 8), new Point(p.X + 4, p.Y + 4) });
+                        }
+                    }
+                    using(SolidBrush sb = new SolidBrush(clrText)) {
+                        e.Graphics.DrawString(Text, Font, sb, new RectangleF(34, 2, rct.Width - 34, rct.Height - 2), sf);
+                    }
+                    // The skin's sign for this state, or none if the skin leaves that place empty.
+                    if(IsOpened ? fSkinSignOpened : fSkinSignClosed) {
+                        e.Graphics.DrawImage(bmpSkin, new Rectangle(5, 4, 16, 16),
+                                new Rectangle(0, IsOpened ? 16 : 0, SkinSignWidth, 16), GraphicsUnit.Pixel);
+                    }
+                    return;
+                }
                 if(DrawBackground) {
                     Rectangle rct = new Rectangle(1, 0, Bounds.Width, Bounds.Height);
 

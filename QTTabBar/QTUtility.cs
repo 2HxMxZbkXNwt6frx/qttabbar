@@ -995,13 +995,17 @@ namespace QTTabBarLib {
             {
                 return;
             }
+            // Control Panel and printer pages are not restored. A window with nothing else (a Control
+            // Panel window, say) leaves the list of the window closed before it as it is: writing an
+            // empty list here used to lose the tabs that the next window was to get back.
+            string[] restorable = closingPaths.Where(p => !string.IsNullOrEmpty(p) && !IsNoCapturePaths(p)).ToArray();
+            if(restorable.Length == 0) {
+                return;
+            }
             using(RegistryKey key = Registry.CurrentUser.CreateSubKey(RegConst.Root)) {
                 if(key != null)
                 {
-                    string newCloseList =
-                        string.Join(";", closingPaths.Where(p => !IsNoCapturePaths(p)).ToArray())
-                        ;
-                    key.SetValue("TabsOnLastClosedWindow", newCloseList);
+                    key.SetValue("TabsOnLastClosedWindow", string.Join(";", restorable));
                 }
             }
         }

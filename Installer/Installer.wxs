@@ -28,8 +28,8 @@
          newer fork build of the same base still replaces an older one through the Upgrade table);
          VersionString is the name the build is published under, like 1.6.4-26h2.4. -->
     <?define BaseVersion="1.6.4" ?>
-    <?define ProductVersion="1.6.4.4" ?>
-    <?define VersionString="1.6.4-26h2.4" ?>
+    <?define ProductVersion="1.6.4.5" ?>
+    <?define VersionString="1.6.4-26h2.5" ?>
     <?define UpgradeCode="{ec9baff7-58fb-40cb-9f67-1c438a7524a5}"?> <!-- NEVER CHANGE THIS, EVER!! -->
     <!-- Quizo and Paul Accisano and indiff -->
     <?define Manufacturer="indiff"?>

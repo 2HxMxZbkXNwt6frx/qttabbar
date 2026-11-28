@@ -311,6 +311,7 @@ $script:ForkDefaults = @{
     'Desktop.TaskBarDblClickEnabled' = '1'; 'Desktop.DesktopDblClickEnabled' = '1'; 'Desktop.LockMenu' = '0'; 'Desktop.TitleBackground' = '0'
     'Desktop.IncludeGroup' = '0'; 'Desktop.IncludeRecentTab' = '1'; 'Desktop.IncludeApplication' = '1'; 'Desktop.IncludeRecentFile' = '1'
     'Desktop.OneClickMenu' = '0'; 'Desktop.EnableAppShortcuts' = '1'; 'Desktop.OneClickMenuOnDesktop' = '0'
+    'Desktop.TitleImageFile' = ''; 'Desktop.TitleImageSizingMargin' = 'Pad:1,1,1,1'; 'Desktop.MenuOpacity' = '255'
 }
 
 # Simple 1:1 boolean options: fork Category.Name <- 2048 section.
@@ -368,7 +369,8 @@ $script:ImportedScalars = @('RecentTabMax', 'RecentFileMax', 'ToolbarBGImage', '
     'TabFontStyleActive', 'TabImage', 'TabImageSizingMargin', 'TabPadding', 'TabWidth', 'TabHeight', 'TabWidthMax',
     'TabWidthMin', 'ColorActive', 'ColorInactive', 'ColorHighlightClassic', 'ColorShadowActive', 'ColorShadowInacitve',
     'ColorToolbarBackground', 'ColorVerticalBarBackground', 'ColorHorizontalBarBackground', 'PreviewMaxWidth',
-    'PreviewMaxHeight', 'PreviewFont', 'PreviewFontSize', 'PreviewFontStyle', 'CommandBarIconSize1st')
+    'PreviewMaxHeight', 'PreviewFont', 'PreviewFontSize', 'PreviewFontStyle', 'CommandBarIconSize1st',
+    'DesktopToolImage', 'DesktopToolImageSizingMargin', 'DesktopToolMenuOpacity')
 
 # Mouse (report only): 2048 sources with a fork counterpart -> fork target + button, the fork's default
 # bindings, and 2048 list entries with an equivalent fork action.
@@ -1402,6 +1404,22 @@ function Add-DesktopOrderWrites($Plan) {
     $raw = @('Desktop_FirstItem', 'Desktop_SecondItem', 'Desktop_ThirdItem', 'Desktop_FourthItem', 'Desktop_FifthItem' | ForEach-Object { $Plan.B2.Sections[$_] }) -join ','
     $names = @('FirstItem', 'SecondItem', 'ThirdItem', 'FourthItem')
     for ($i = 0; $i -lt 4; $i++) { Add-Write $Plan 'Desktop' $names[$i] $order[$i] "Desktop item order $raw" 'item 4 (Desktop) has no fork equivalent and is dropped' }
+
+    # Desktop tool skin: the title rows' image (used only with Desktop_EnableTitleSkin), its margin, the menu opacity.
+    $skinOn = Get-Sec $Plan 'Desktop_EnableTitleSkin'
+    $img = Get-Scalar $Plan 'DesktopToolImage'
+    if ($skinOn -ne 0 -and -not [string]::IsNullOrEmpty($img)) {
+        $note = 'same layout as 2048 (16 px signs, then normal above hot)'
+        if (-not (Test-Path -LiteralPath $img -PathType Leaf)) { $note = 'FILE NOT FOUND on this machine (the menu then draws its own title rows); ' + $note }
+        Add-Write $Plan 'Desktop' 'TitleImageFile' $img 'DesktopToolImage (Desktop_EnableTitleSkin=1)' $note
+    }
+    $m = Get-ScalarBytes $Plan 'DesktopToolImageSizingMargin'
+    if ($null -ne $m -and $m.Length -eq 4) {
+        $p = @($m | ForEach-Object { [Math]::Min([int]$_, 99) })
+        Add-Write $Plan 'Desktop' 'TitleImageSizingMargin' (New-PaddingJson $p[0] $p[1] $p[2] $p[3]) ("DesktopToolImageSizingMargin={0},{1},{2},{3}" -f $m[0], $m[1], $m[2], $m[3]) 'bytes = left,top,right,bottom'
+    }
+    $op = Get-ScalarInt $Plan 'DesktopToolMenuOpacity'
+    if ($null -ne $op) { Add-Write $Plan 'Desktop' 'MenuOpacity' ([Math]::Min([Math]::Max([int]$op, 51), 255)) "DesktopToolMenuOpacity=$op" }
 }
 
 # ---------------------------------------------------------------------------------------------
