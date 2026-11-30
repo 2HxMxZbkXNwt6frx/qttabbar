@@ -120,7 +120,7 @@
                         Width="128">
                         <Image x:Name="imgCategorySelection"
                             Visibility="Collapsed"/>
-                        <TextBlock
+                        <TextBlock x:Name="txtCategory"
                             Margin="10,1"
                             Text="{qt:Resx Key=TabBar_Option_Genre}"
 							HorizontalAlignment="center"
@@ -136,10 +136,12 @@
                     <DataTemplate.Triggers>
                         <DataTrigger Binding="{Binding Path=IsSelected, RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}}" Value="True">
                             <Setter TargetName="imgCategorySelection" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="txtCategory" Property="Foreground" Value="Black"/>
                             <Setter TargetName="imgCategorySelection" Property="Source" Value="{Binding Source={x:Static qt:Resources_Image.imgOptions_NoFocus}, Converter={StaticResource BitmapToImageSourceConverter}}"/>
                         </DataTrigger>
                         <DataTrigger Binding="{Binding Path=IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}}" Value="True">
                             <Setter TargetName="imgCategorySelection" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="txtCategory" Property="Foreground" Value="Black"/>
                             <Setter TargetName="imgCategorySelection" Property="Source" Value="{Binding Source={x:Static qt:Resources_Image.imgOptions_Hot}, Converter={StaticResource BitmapToImageSourceConverter}}"/>
                         </DataTrigger>
                         <MultiDataTrigger>
@@ -148,6 +150,7 @@
                                 <Condition Binding="{Binding Path=IsKeyboardFocused, RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}}" Value="True"/>
                             </MultiDataTrigger.Conditions>
                             <Setter TargetName="imgCategorySelection" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="txtCategory" Property="Foreground" Value="Black"/>
                             <Setter TargetName="imgCategorySelection" Property="Source" Value="{Binding Source={x:Static qt:Resources_Image.imgOptions_Selected}, Converter={StaticResource BitmapToImageSourceConverter}}"/>
                         </MultiDataTrigger>
                         <MultiDataTrigger>
@@ -156,6 +159,7 @@
                                 <Condition Binding="{Binding Path=IsMouseOver, RelativeSource={RelativeSource AncestorType={x:Type ListBoxItem}}}" Value="True"/>
                             </MultiDataTrigger.Conditions>
                             <Setter TargetName="imgCategorySelection" Property="Visibility" Value="Visible"/>
+                            <Setter TargetName="txtCategory" Property="Foreground" Value="Black"/>
                             <Setter TargetName="imgCategorySelection" Property="Source" Value="{Binding Source={x:Static qt:Resources_Image.imgOptions_SelAndHot}, Converter={StaticResource BitmapToImageSourceConverter}}"/>
                         </MultiDataTrigger>
                     </DataTemplate.Triggers>

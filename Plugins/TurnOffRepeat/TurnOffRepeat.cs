@@ -27,7 +27,7 @@ namespace QuizoPlugins {
     /// <summary>
     /// Cut button
     /// </summary>
-    [Plugin(PluginType.Interactive, Author = "indiff", Name = "关重复", Version = "1.0.0.0", Description = "关闭tab页上路径重复的文件夹")]
+    [Plugin(PluginType.Interactive, Author = "indiff", Name = "Close Duplicate Tabs", Version = "1.0.0.0", Description = "Closes tabs that show the same folder as another tab.")]
     public class CloseRepeatButton : IBarButton {
         private IPluginServer pluginServer;
         private IShellBrowser shellBrowser;
@@ -150,7 +150,7 @@ namespace QuizoPlugins {
     /// <summary>
     /// Copy button
     /// </summary>
-    [Plugin(PluginType.Interactive, Author = "indiff", Name = "排序", Version = "1.0.0.0", Description = "排序Tab")]
+    [Plugin(PluginType.Interactive, Author = "indiff", Name = "Sort Tabs", Version = "1.0.0.0", Description = "Sorts the tabs.")]
     public class SortButton : IBarButton {
         private IPluginServer pluginServer;
         private IShellBrowser shellBrowser;

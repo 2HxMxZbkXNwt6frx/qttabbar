@@ -216,6 +216,9 @@ namespace QTTabBarLib {
                     tabbedPanel.SelectedIndex = 0;
                 };
 
+                // The desktop menu runs in Explorer's desktop process and saves its own settings
+                // there; read them, or OK here would write back what this process saw at its start.
+                ConfigManager.ReadConfig(true);
                 WorkingConfig = QTUtility2.DeepClone(ConfigManager.LoadedConfig);
                 foreach(OptionsDialogTab tab in tabbedPanel.Items) {
                     tab.WorkingConfig = WorkingConfig;

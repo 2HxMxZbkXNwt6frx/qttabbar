@@ -228,7 +228,9 @@
                                         Orientation="Horizontal"
                                         DockPanel.Dock="Right">
                                         <StackPanel.Resources>
-                                            <Style TargetType="{x:Type Button}">
+                                            <!-- BasedOn: without it these buttons lost the dialog's button look and
+                                                 showed the dark theme's white text on the light native face. -->
+                                            <Style TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
                                                 <Setter Property="DockPanel.Dock" Value="Right"/>
                                                 <Setter Property="Height" Value="22"/>
                                                 <Setter Property="Width" Value="70"/>

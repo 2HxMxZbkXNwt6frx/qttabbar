@@ -25,7 +25,7 @@ using QTPlugin.Interop;
 
 namespace QuizoPlugins {
   //  [Plugin(PluginType.Background, Author = "Quizo", Name = "Folder Memo", Version = "1.0.0.0", Description = "Memo for folder.")]
- 	[Plugin(PluginType.Interactive, Author = "indiff", Name = "Folder Memo", Version = "1.0.0.0", Description = "Folder memo")]
+ 	[Plugin(PluginType.Interactive, Author = "indiff", Name = "Folder Memo", Version = "1.0.0.0", Description = "Shows a memo for each folder.")]
     public class Memo : IPluginClient {
         internal static byte[] ConfigValues = new byte[4];
         private MemoForm memoForm;

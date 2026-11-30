@@ -1,5 +1,7 @@
 > **Unofficial fork.** This is a fork of [indiff/qttabbar](https://github.com/indiff/qttabbar) that brings the full tab bar back on Windows 11 26H2 and adds features from QTTabBar 2048 Beta2. It is not affiliated with or endorsed by Quizo, Paul Accisano, indiff or any other QTTabBar author, so please don't report problems with this fork upstream. Everything below [About this fork](#about-this-fork) is the upstream README: its links, badges and downloads point to upstream, not to this fork.
 
+> **Download this fork from [its Releases page](https://github.com/2HxMxZbkXNwt6frx/qttabbar/releases/latest).** The download links and buttons further down belong to upstream and install upstream's build, which doesn't have these changes.
+
 ## About this fork
 
 Tested on Windows 11 Pro 26H2, build 26300.9711. Other builds may behave differently.
@@ -15,10 +17,10 @@ Tested on Windows 11 Pro 26H2, build 26300.9711. Other builds may behave differe
 - **One window.** A folder that another program opens becomes a tab in the window you used last, also when Explorer gives it a process of its own. Before, such a folder got a window of its own with all the tabs of your last session in it.
 - **Tabs between windows.** Drag a tab out of its window to give it a window of its own, or drop it on another tabbed window to move it there.
 - **Control Panel.** Explorer replaces a folder window that is sent to a Control Panel page, and its tabs used to go with it. Now the tabs come back in a new window in the same place, and the Control Panel window moves aside.
-- **Desktop menu.** A click on an empty spot of the desktop opens a menu of recently closed folders, recent files, applications and groups, as in 2048. A double-click by default; one click is in the menu's own settings (*Desktop menu settings* at its end), and the 2048 settings converter takes it over. No taskbar toolbar is needed: Explorer starts the menu at sign-in from the Startup folder entry *QTTabBar Desktop Menu*. Folders from the menu open as tabs in the window you used last. 2048 desktop tool skins work, on the title rows and in their colors on the item rows: *Title image...* and *Opacity* in the menu's settings, or the 2048 settings converter. The *QTTab Desktop Tool* toolbar of a Windows 10 style taskbar loads again too: the installer had registered it under a class name that doesn't exist.
+- **Desktop menu.** A click on an empty spot of the desktop opens a menu of recently closed folders, recent files, applications and groups, as in 2048. A double-click by default; one click is in the menu's own settings (*Desktop menu settings* at its end), and the 2048 settings converter takes it over. No taskbar toolbar is needed: Explorer starts the menu at sign-in from the Startup folder entry *QTTabBar Desktop Menu*. Folders from the menu open as tabs in the window you used last. 2048 desktop tool skins work, on the title rows and in their colors on the item rows: Options > Appearance > *Desktop menu*, *Title image...* and *Opacity* in the menu's own settings, or the 2048 settings converter. The *QTTab Desktop Tool* toolbar of a Windows 10 style taskbar loads again too: the installer had registered it under a class name that doesn't exist.
 - **Version.** Builds of this fork carry upstream's version and this fork's id, like `1.6.4-26h2.4`. Options, About, Programs and Features and the DLL's details show it.
 - **Button images.** Reads QTTabBar 1.x and 2048 image strips.
-- **Japanese UI.** A built-in Japanese language (Options > Language).
+- **Japanese UI.** A built-in Japanese language (Options > Language). The plugins that come with QTTabBar have English and Japanese names instead of Chinese ones, and the Options dialog's dark theme no longer shows white text on light buttons.
 - **Tools.** `QTTabBarDoctor` diagnoses an install, repairs it and exports or imports settings. `Win11ToolbarFix` restores the classic toolbar. `Import-QTTabBar2048Settings` converts 2048 settings. `Tools\Kit` packs an installer and guide for setting up another PC.
 
 ### Install on Windows 11 26H2
@@ -26,7 +28,7 @@ Tested on Windows 11 Pro 26H2, build 26300.9711. Other builds may behave differe
 A step-by-step guide in Japanese is in [README_ja.md](README_ja.md).
 
 1. Uninstall any other version of QTTabBar. If you want to keep 2048 settings, export them first.
-   Download the MSI and **Source code (zip)** from Releases, unblock both (right-click > Properties > Unblock), and extract the zip.
+   Download the MSI and **Source code (zip)** from [this fork's Releases](https://github.com/2HxMxZbkXNwt6frx/qttabbar/releases/latest), unblock both (right-click > Properties > Unblock), and extract the zip.
 2. In an elevated PowerShell, apply the toolbar fix, then restart Windows. Read [the section below](#before-you-run-win11toolbarfix) first.
 
    ```powershell
@@ -86,6 +88,10 @@ GPL v3, see [LICENSE.txt](LICENSE.txt). There is no warranty. This fork is built
 
 ---
 
+## Upstream README (indiff/qttabbar)
+
+> **Everything from here on is upstream's README.** Its links, badges and download buttons go to [indiff/qttabbar](https://github.com/indiff/qttabbar) and its mirrors. Their builds don't include this fork's changes. To get this fork, use [this fork's Releases](https://github.com/2HxMxZbkXNwt6frx/qttabbar/releases/latest).
+
 - [QTTabBar Document](https://www.yuque.com/indiff/qttabbar/zqtdig)
 - [汉化GitHub modify by indiff](https://openuserjs.org/scripts/indiff/GitHub_%E6%B1%89%E5%8C%96%E6%8F%92%E4%BB%B6_(indiff)%E4%BF%AE%E6%94%B9)
 - [Generate chm db document(Support Group By Module) modify by indiff](https://github.com/indiff/DBCHM)
@@ -112,9 +118,11 @@ QTTabBar adds tabbed browsing and other enhancements to Windows Explorer. update
 
 See [CHANGELOG.md](CHANGELOG.md) for the full version history.
 
-## Download
+## Download (upstream)
 
-* [qttabbar Latest version](https://github.com/indiff/qttabbar/releases)
+These are upstream's builds, without this fork's changes. This fork: [Releases](https://github.com/2HxMxZbkXNwt6frx/qttabbar/releases/latest).
+
+* [qttabbar Latest version (upstream)](https://github.com/indiff/qttabbar/releases)
 * [qttabbar Chinese mirror](https://gitee.com/qwop/qttabbar/releases)
 * [![Download qttabbar2](https://a.fsdn.com/con/app/sf-download-button)](https://sourceforge.net/projects/qttabbar2/files/latest/download)
 

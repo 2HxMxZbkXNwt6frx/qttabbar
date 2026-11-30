@@ -24,7 +24,7 @@ using QTPlugin.Interop;
 
 namespace QuizoPlugins {
    // [Plugin(PluginType.Background, Author = "Quizo", Name = "CreateNewItemButton", Version = "0.9.0.0", Description = "Create New Item by shortcut key.")]
-    [Plugin(PluginType.Background, Author = "indiff", Name = "创建新项目", Version = "0.9.0.0", Description = "通过快捷键创建新项目.")]
+    [Plugin(PluginType.Background, Author = "indiff", Name = "Create New Item", Version = "0.9.0.0", Description = "Creates a new folder or text file with a shortcut key.")]
     public class CreateNewItem : IPluginClient
     {
         private IPluginServer pluginServer;
@@ -38,13 +38,19 @@ namespace QuizoPlugins {
 
         #region IPluginClient Members
 
+        private static bool IsJapanese {
+            get { return System.Globalization.CultureInfo.CurrentCulture.Parent.Name == "ja"; }
+        }
+
         public void Open(IPluginServer pluginServer, IShellBrowser shellBrowser) {
             this.pluginServer = pluginServer;
             this.shellBrowser = shellBrowser;
         }
 
         public bool QueryShortcutKeys(out string[] actions) {
-            actions = new string[] { "创建文件夹", "创建新文本" };
+            actions = IsJapanese
+                    ? new string[] { "新しいフォルダーを作成", "新しいテキスト ファイルを作成" }
+                    : new string[] { "Create a new folder", "Create a new text file" };
             return true;
         }
 
@@ -84,7 +90,9 @@ namespace QuizoPlugins {
                 // make new name
                 bool fDir = index == 0;
                 int i = 2;
-                string name = fDir ? "新目录" : "新文本";
+                string name = IsJapanese
+                        ? (fDir ? "新しいフォルダー" : "新しいテキスト ドキュメント")
+                        : (fDir ? "New folder" : "New Text Document");
                 string ext = fDir ? String.Empty : ".txt";
                 string pathNew = path + "\\" + name + ext;
 

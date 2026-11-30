@@ -1180,6 +1180,7 @@ namespace QTTabBarLib {
             ContextMenuStripEx.InitializeMenuRenderer();
             PluginManager.RefreshPlugins();
             InstanceManager.LocalTabBroadcast(tabbar => tabbar.RefreshOptions());
+            QTDesktopTool.OnConfigUpdated();
             if(fBroadcast) {
                 // SyncTaskBarMenu(); todo
                 InstanceManager.StaticBroadcast(() => {
@@ -1189,14 +1190,15 @@ namespace QTTabBarLib {
             }
         }
 
-        public static void ReadConfig() {
+        // DesktopOnly: just the desktop menu's settings, which its own menu changes in another process.
+        public static void ReadConfig(bool DesktopOnly = false) {
             try
             {
                 const string RegPath = RegConst.Root + RegConst.Config;
 
                 var categories =
                     from categoryProperty in typeof(Config).GetProperties()
-                    where categoryProperty.CanWrite
+                    where DesktopOnly ? categoryProperty.Name == "desktop" : categoryProperty.CanWrite
                     let categoryType = categoryProperty.PropertyType
                     let categoryObject = categoryProperty.GetValue(LoadedConfig, null)
                     select new {

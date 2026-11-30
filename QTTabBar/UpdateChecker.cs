@@ -31,7 +31,8 @@ namespace QTTabBarLib {
 
         public static void Check(bool fForce)
         {
-            Process.Start("https://github.com/indiff/qttabbar/releases");
+            // This fork's builds; upstream's (indiff/qttabbar) lack its changes.
+            Process.Start("https://github.com/2HxMxZbkXNwt6frx/qttabbar/releases");
         }
 
         public static void Check_back(bool fForce) {

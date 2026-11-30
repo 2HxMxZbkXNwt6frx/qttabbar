@@ -24,7 +24,7 @@ using QTPlugin.Interop;
 
 namespace QuizoPlugins {
     //[Plugin(PluginType.Interactive, Author = "Quizo", Name = "Change Folder View Mode", Version = "1.0.0.0", Description = "Button to change folder viewmode for XP.")]
-    [Plugin(PluginType.Interactive, Author = "indiff", Name = "View", Version = "1.0.0.0", Description = "Change the button's view mode.")]
+    [Plugin(PluginType.Interactive, Author = "indiff", Name = "View Mode", Version = "1.0.0.0", Description = "Changes the view mode of the folder.")]
     public class ViewModeButton : IBarCustomItem
     {
         private IPluginServer pluginServer;

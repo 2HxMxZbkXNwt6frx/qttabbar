@@ -52,7 +52,7 @@ namespace Qwop {
     ///		
     ///			Author, Name, Version, and Description are used in Options -> Plugins tab.
     /// </summary>
-    [Plugin(PluginType.Interactive, Author = "indiff", Name = "Quick", Version = "1.0.0.1", Description = "QT quick menu; provides quick access to common system tools")]
+    [Plugin(PluginType.Interactive, Author = "indiff", Name = "Quick", Version = "1.0.0.1", Description = "A quick menu of common system tools.")]
     public class QTQuickButton : IBarDropButton
     {
         static readonly bool IsWin7 = Environment.OSVersion.Version >= new Version(6, 1);

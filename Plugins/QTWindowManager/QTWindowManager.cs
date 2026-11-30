@@ -27,7 +27,7 @@ using QTPlugin.Interop;
 
 namespace QuizoPlugins {
    // [Plugin(PluginType.Background, Author = "Quizo", Name = "QT Window Manager", Version = "1.1.0.0", Description = "Window manager")]
-    [Plugin(PluginType.Background, Author = "indiff", Name = "QT窗口管理", Version = "1.1.0.1", Description = "窗口管理;修复空指针")]
+    [Plugin(PluginType.Background, Author = "indiff", Name = "Window Manager", Version = "1.1.0.1", Description = "Resizes and moves the window, and sets its size and position at start-up.")]
     public class QTWindowManager : IBarDropButton {
         private IPluginServer pluginServer;
         private string[] ResStrs;

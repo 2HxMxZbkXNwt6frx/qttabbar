@@ -64,6 +64,12 @@
     <SolidColorBrush x:Key="{x:Static SystemColors.ControlBrushKey}"       Color="#FF202020"/>
 
     <Style TargetType="Button">
+        <!-- TextBlocks in a button's content (the button bar's Add >> and << Remove) keep black text. -->
+        <Style.Resources>
+            <Style TargetType="TextBlock">
+                <Setter Property="Foreground" Value="Black"/>
+            </Style>
+        </Style.Resources>
         <Setter Property="Foreground" Value="Black"/>
         <Setter Property="Background" Value="#FFE1E1E1"/>
         <Setter Property="BorderBrush" Value="#FF8C8C8C"/>
@@ -92,6 +98,47 @@
                             <Setter Property="Background" Value="#FFD5D5D5"/>
                         </Trigger>
                         <Trigger Property="IsPressed" Value="True">
+                            <Setter Property="Background" Value="#FFBEBEBE"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
+    <!-- A ToggleButton with text, such as the language editor switch: the classic chrome stays
+         light while the dark theme turns its text white. Same face as Button. (Not for all
+         ToggleButtons: the color pickers on the Appearance page draw their own content.) -->
+    <Style x:Key="LightToggleButtonStyle" TargetType="ToggleButton">
+        <Style.Resources>
+            <Style TargetType="TextBlock">
+                <Setter Property="Foreground" Value="Black"/>
+            </Style>
+        </Style.Resources>
+        <Setter Property="Foreground" Value="Black"/>
+        <Setter Property="Background" Value="#FFE1E1E1"/>
+        <Setter Property="BorderBrush" Value="#FF8C8C8C"/>
+        <Setter Property="BorderThickness" Value="1"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="ToggleButton">
+                    <Border
+                        Background="{TemplateBinding Background}"
+                        BorderBrush="{TemplateBinding BorderBrush}"
+                        BorderThickness="{TemplateBinding BorderThickness}"
+                        SnapsToDevicePixels="True">
+                        <ContentPresenter
+                            HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}"
+                            VerticalAlignment="{TemplateBinding VerticalContentAlignment}"
+                            Margin="{TemplateBinding Padding}"
+                            RecognizesAccessKey="True"
+                            TextElement.Foreground="{TemplateBinding Foreground}"/>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="Background" Value="#FFD5D5D5"/>
+                        </Trigger>
+                        <Trigger Property="IsChecked" Value="True">
                             <Setter Property="Background" Value="#FFBEBEBE"/>
                         </Trigger>
                     </ControlTemplate.Triggers>

@@ -26,7 +26,7 @@ using Microsoft.Win32;
 
 namespace QuizoPlugins {
     // [Plugin(PluginType.Background, Author = "Quizo", Name = "Show StatusBar", Version = "0.9.0.0", Description = "ShowStatusBar")]
-    [Plugin(PluginType.Background, Author = "indiff", Name = "MouseHover Activate Tab", Version = "1.0.0.1", Description = "MouseHover Activate Tab; can set a 5-second dwell time to take effect")]
+    [Plugin(PluginType.Background, Author = "indiff", Name = "Activate Tab on Hover", Version = "1.0.0.1", Description = "Activates a tab when the pointer rests on it. The delay can be set, up to 5 seconds.")]
     public class ActivateByMouseHover : IPluginClient
     {
         private IPluginServer pluginServer;

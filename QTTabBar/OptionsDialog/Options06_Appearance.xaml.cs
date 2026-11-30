@@ -16,6 +16,7 @@
 //    along with QTTabBar.  If not, see <http://www.gnu.org/licenses/>.
 
 
+using System;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -50,13 +51,72 @@ namespace QTTabBarLib {
             for(int i = 0; i < scrollModes.Length; i++) {
                 ((ComboBoxItem)cmbTabTitleScroll.Items[i]).Content = scrollModes[i];
             }
+
+            lblDesktopMenu.Content = ja ? "デスクトップ メニュー" : "Desktop menu";
+            chkDesktopTitleImage.Content = ja ? "見出しの画像" : "Title image";
+            lblDesktopOpacity.Content = ja ? "不透明度:" : "Opacity:";
+            foreach(int percent in DesktopOpacities) {
+                cmbDesktopOpacity.Items.Add(new ComboBoxItem { Content = percent + "%", Tag = percent * 255 / 100 });
+            }
+            // 2048 skin files carry their sizing margin in the name: "..._{1, 1, 1, 1}.png".
+            System.ComponentModel.DependencyPropertyDescriptor.FromProperty(FileFolderEntryBox.SelectedPathProperty, typeof(FileFolderEntryBox))
+                    .AddValueChanged(ffbDesktopTitleImage, (sender, e) => {
+                        string path = ffbDesktopTitleImage.SelectedPath;
+                        if(string.IsNullOrEmpty(path)) return;
+                        chkDesktopTitleImage.IsChecked = true;
+                        System.Text.RegularExpressions.Match m = System.Text.RegularExpressions.Regex.Match(
+                                System.IO.Path.GetFileNameWithoutExtension(path), @"\{\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\}");
+                        if(m.Success) {
+                            mcbDesktopTitleMargin.Value = new System.Windows.Forms.Padding(int.Parse(m.Groups[1].Value),
+                                    int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value), int.Parse(m.Groups[4].Value));
+                        }
+                    });
         }
 
+        private static readonly int[] DesktopOpacities = { 100, 95, 90, 85, 80, 70, 60 };
+
         public override void InitializeConfig() {
-            // Not needed; everything is done through bindings
+            // Everything else is done through bindings.
+            LoadDesktopSkin();
+        }
+
+        // The desktop menu's settings live in WorkingConfig.desktop, not in the skin this page binds to.
+        private void LoadDesktopSkin() {
+            Config._Desktop desktop = WorkingConfig.desktop;
+            string file = desktop.TitleImageFile ?? "";
+            chkDesktopTitleImage.IsChecked = file.Length > 0;
+            ffbDesktopTitleImage.SelectedPath = file;
+            mcbDesktopTitleMargin.Value = desktop.TitleImageSizingMargin;
+            int best = 0;
+            for(int i = 1; i < cmbDesktopOpacity.Items.Count; i++) {
+                if(Math.Abs((int)((ComboBoxItem)cmbDesktopOpacity.Items[i]).Tag - desktop.MenuOpacity)
+                        < Math.Abs((int)((ComboBoxItem)cmbDesktopOpacity.Items[best]).Tag - desktop.MenuOpacity)) {
+                    best = i;
+                }
+            }
+            cmbDesktopOpacity.SelectedIndex = best;
+        }
+
+        private void CommitDesktopSkin() {
+            Config._Desktop desktop = WorkingConfig.desktop;
+            string file = chkDesktopTitleImage.IsChecked == true ? (ffbDesktopTitleImage.SelectedPath ?? "") : "";
+            if(file.Length > 0 && file != desktop.TitleImageFile) {
+                desktop.TitleBackground = true;     // the image is the title rows' background
+            }
+            desktop.TitleImageFile = file;
+            desktop.TitleImageSizingMargin = mcbDesktopTitleMargin.Value;
+            ComboBoxItem item = cmbDesktopOpacity.SelectedItem as ComboBoxItem;
+            int opacity = item != null ? (int)item.Tag : desktop.MenuOpacity;
+            // Keep a value set elsewhere (the importer, the menu) unless another percentage was picked.
+            if(Math.Abs(opacity - desktop.MenuOpacity) > 3) desktop.MenuOpacity = opacity;
         }
 
         public override void ResetConfig() {
+            Config._Desktop defaults = new Config._Desktop();
+            WorkingConfig.desktop.TitleImageFile = defaults.TitleImageFile;
+            WorkingConfig.desktop.TitleImageSizingMargin = defaults.TitleImageSizingMargin;
+            WorkingConfig.desktop.MenuOpacity = defaults.MenuOpacity;
+            LoadDesktopSkin();
             WorkingConfig.skin = new Config._Skin();
             // Fix an issue where resetting colors broke dark mode
             WorkingConfig.skin.SkinAutoColorChangeClose = false;
@@ -89,7 +149,8 @@ namespace QTTabBarLib {
                 Config.Skin.SkinAutoColorChangeClose = true;
                 WorkingConfig.skin.SkinAutoColorChangeClose = true;
             }*/
-            // Not needed; everything is done through bindings
+            // Everything else is done through bindings.
+            CommitDesktopSkin();
         }
 
         private void btnShadTextColor_OnChecked(object sender, RoutedEventArgs e) {

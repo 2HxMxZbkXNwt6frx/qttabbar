@@ -23,7 +23,7 @@ using QTPlugin.Interop;
 
 namespace QuizoPlugins {
     // [Plugin(PluginType.Background, Author = "Quizo", Name = "Show StatusBar", Version = "0.9.0.0", Description = "ShowStatusBar")]
-    [Plugin(PluginType.Background, Author = "indiff", Name = "显示状态栏", Version = "0.9.0.0", Description = "显示状态栏")]
+    [Plugin(PluginType.Background, Author = "indiff", Name = "Show Status Bar", Version = "0.9.0.0", Description = "Shows or hides the status bar with a shortcut key.")]
     public class ShowStatusBar : IPluginClient {
         private IPluginServer pluginServer;
         private IShellBrowser shellBrowser;
@@ -54,7 +54,8 @@ namespace QuizoPlugins {
 
         public bool QueryShortcutKeys(out string[] actions) {
           //  actions = new string[] { "Show statusbar" };
-            actions = new string[] { "显示状态栏" };
+            actions = new string[] { System.Globalization.CultureInfo.CurrentCulture.Parent.Name == "ja"
+                    ? "ステータス バーの表示を切り替え" : "Show or hide the status bar" };
             return true;
         }
 

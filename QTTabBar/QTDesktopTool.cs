@@ -1266,6 +1266,38 @@ namespace QTTabBarLib {
             SaveSetting();
         }
 
+        // After Options > Apply (ConfigManager.UpdateConfig, in every process).
+        internal static void OnConfigUpdated() {
+            QTDesktopTool tool = desktopHookOwner;
+            if(tool == null || !tool.IsHandleCreated) return;
+            try {
+                tool.BeginInvoke(new MethodInvoker(tool.ReloadSettings));
+            }
+            catch(Exception ex) {
+                QTUtility2.MakeErrorLog(ex, "QTDesktopTool.OnConfigUpdated");
+            }
+        }
+
+        private void ReloadSettings() {
+            ReadSetting();
+            tsmiTaskBar.Checked = Config.Desktop.TaskBarDblClickEnabled;
+            tsmiDesktop.Checked = Config.Desktop.DesktopDblClickEnabled;
+            tsmiOneClickDesktop.Checked = Config.Desktop.OneClickMenuOnDesktop;
+            tsmiLockItems.Checked = Config.Desktop.LockMenu;
+            tsmiVSTitle.Checked = Config.Desktop.TitleBackground;
+            tsmiOnGroup.Checked = Config.Desktop.IncludeGroup;
+            tsmiOnHistory.Checked = Config.Desktop.IncludeRecentTab;
+            tsmiOnUserApps.Checked = Config.Desktop.IncludeApplication;
+            tsmiOnRecentFile.Checked = Config.Desktop.IncludeRecentFile;
+            tsmiOneClick.Checked = Config.Desktop.OneClickMenu;
+            tsmiAppKeys.Checked = Config.Desktop.EnableAppShortcuts;
+            TitleMenuItem.DrawBackground = tsmiVSTitle.Checked;
+            TitleMenuItem.SetSkin(Config.Desktop.TitleImageFile, Config.Desktop.TitleImageSizingMargin);
+            ApplyMenuOpacity();
+            ApplySkinRenderer();
+            for(int i = 0; i < lstRefreshRequired.Count; i++) lstRefreshRequired[i] = true;
+        }
+
         private void tsmiOpacity_DropDownItemClicked(object sender, ToolStripItemClickedEventArgs e) {
             if(!(e.ClickedItem.Tag is int)) return;
             Config.Desktop.MenuOpacity = (int)e.ClickedItem.Tag * 255 / 100;

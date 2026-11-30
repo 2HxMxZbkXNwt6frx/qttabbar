@@ -45,5 +45,5 @@ using System.Runtime.InteropServices;
 // build number in its last part, and the informational version is the name a build is
 // published under ("1.6.4-26h2.4": upstream's version, then this fork's id).
 [assembly: AssemblyVersion("1.6.4.0")]
-[assembly: AssemblyFileVersion("1.6.4.5")]
-[assembly: AssemblyInformationalVersion("1.6.4-26h2.5")]
+[assembly: AssemblyFileVersion("1.6.4.6")]
+[assembly: AssemblyInformationalVersion("1.6.4-26h2.6")]

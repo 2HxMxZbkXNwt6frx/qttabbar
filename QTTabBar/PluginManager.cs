@@ -364,6 +364,7 @@ StackTrace ---
             Name = pluginAtt.Name;
             Version = pluginAtt.Version;
             Description = pluginAtt.Description;
+            BuiltInPluginNames.Localize(typeFullName, ref Name, ref Description);
             PluginType = pluginAtt.PluginType;
             Path = path;
             PluginID = pluginID;

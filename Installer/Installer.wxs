@@ -28,8 +28,8 @@
          newer fork build of the same base still replaces an older one through the Upgrade table);
          VersionString is the name the build is published under, like 1.6.4-26h2.4. -->
     <?define BaseVersion="1.6.4" ?>
-    <?define ProductVersion="1.6.4.5" ?>
-    <?define VersionString="1.6.4-26h2.5" ?>
+    <?define ProductVersion="1.6.4.6" ?>
+    <?define VersionString="1.6.4-26h2.6" ?>
     <?define UpgradeCode="{ec9baff7-58fb-40cb-9f67-1c438a7524a5}"?> <!-- NEVER CHANGE THIS, EVER!! -->
     <!-- Quizo and Paul Accisano and indiff -->
     <?define Manufacturer="indiff"?>
@@ -72,13 +72,13 @@ Language="1033"
                             Type="raw" />
         </Property>
 		    <!-- The URL for the application's update channel. -->
-		    <Property Id="ARPAUTHORIZEDCDFPREFIX" Value="https://github.com/indiff/qttabbar/releases" />
+		    <Property Id="ARPAUTHORIZEDCDFPREFIX" Value="https://github.com/2HxMxZbkXNwt6frx/qttabbar/releases" />
 		    <!-- The application's help URL. -->
-		    <Property Id="ARPHELPLINK" Value="https://github.com/indiff/qttabbar" />
+		    <Property Id="ARPHELPLINK" Value="https://github.com/2HxMxZbkXNwt6frx/qttabbar" />
 		    <!-- The application's homepage URL. -->
-		    <Property Id="ARPCOMMENTS" Value="https://indiff.github.io/qttabbar/" />
+		    <Property Id="ARPCOMMENTS" Value="Unofficial fork of QTTabBar (indiff/qttabbar) for Windows 11 26H2" />
 		    <!-- 	The URL for the application's update information. -->
-		    <Property Id="ARPURLINFOABOUT" Value="https://github.com/indiff/qttabbar" />
+		    <Property Id="ARPURLINFOABOUT" Value="https://github.com/2HxMxZbkXNwt6frx/qttabbar" />
         <Directory Id="TARGETDIR" Name="SourceDir">
             <!-- Explorer opens this file at sign-in, which starts the desktop's double-click menu. Users
                  turn it off in Task Manager's Startup apps. -->
