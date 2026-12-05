@@ -542,6 +542,7 @@
     </Compile>
     <Compile Include="BuiltInPluginNames.cs" />
     <Compile Include="DesktopMenu.cs" />
+    <Compile Include="RecentFiles.cs" />
     <Compile Include="QTDesktopTool.cs">
       <SubType>UserControl</SubType>
     </Compile>

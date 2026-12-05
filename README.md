@@ -12,7 +12,7 @@ Tested on Windows 11 Pro 26H2, build 26300.9711. Other builds may behave differe
 - **Second and vertical command bars** for folders, files, programs and groups, with child menus, drag and drop, and custom icons.
 - **Command bar icon sizes in pixels.** 8-48 px for the first bar (Options > Button Bar), 8-256 px for the other two (right-click the bar > Icon size).
 - **Mouse and keyboard.** 2048-style folder double-clicks, Select all and the shortcuts 2048 had. The mouse side buttons now act once per press, which keeps the back/forward history correct.
-- **History.** Up to 128 closed tabs and recent files.
+- **History.** Up to 128 closed tabs and recent files. Recent files are kept by kind, as 2048 kept programs apart from other files: each kind keeps its own newest files up to that number, so opening many pictures doesn't push your programs out, and the menus show each kind as a submenu. The kinds are Programs, Images, Audio and Video by default; change them in Options > General, one per line like `Images: jpg, png, jxl`. Files of no kind are listed as before.
 - **Tabs.** Long titles can scroll through the tab. Start-up tabs on network shares that don't answer no longer hold the window up.
 - **One window.** A folder that another program opens becomes a tab in the window you used last, also when Explorer gives it a process of its own. Before, such a folder got a window of its own with all the tabs of your last session in it.
 - **Tabs between windows.** Drag a tab out of its window to give it a window of its own, or drop it on another tabbed window to move it there.

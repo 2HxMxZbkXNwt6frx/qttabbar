@@ -320,7 +320,7 @@
         )
         Misc = @(
             'TaskbarThumbnails:bool', 'KeepHistory:bool', 'TabHistoryCount:int', 'KeepRecentFiles:bool',
-            'FileHistoryCount:int', 'NetworkTimeout:int', 'AutoUpdate:bool', 'SoundBox:bool',
+            'FileHistoryCount:int', 'FileCategories:string[]', 'NetworkTimeout:int', 'AutoUpdate:bool', 'SoundBox:bool',
             'EnableLog:bool'
         )
         Skin = @(

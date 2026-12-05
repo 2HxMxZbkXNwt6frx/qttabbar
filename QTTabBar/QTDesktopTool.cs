@@ -1052,7 +1052,7 @@ namespace QTTabBarLib {
             if(lstIDLs.Count == 0) {
                 if(fEnqExec && lstFiles.Count > 0) {
                     foreach(string path in lstFiles) {
-                        StaticReg.ExecutedPathsList.Add(path);
+                        RecentFiles.Add(path);
                     }
                 }
                 return false;
@@ -1114,7 +1114,7 @@ namespace QTTabBarLib {
                         ErrorDialogParentHandle = IntPtr.Zero
                     });
                     if(Config.Misc.KeepRecentFiles) {
-                        StaticReg.ExecutedPathsList.Add(clickedItem.Path);
+                        RecentFiles.Add(clickedItem.Path);
                     }
                 }
                 catch {
@@ -1508,6 +1508,9 @@ namespace QTTabBarLib {
             if(qmi == null) {
                 return;
             }
+            if(qmi.Target == MenuTarget.VirtualFolder && qmi.HasDropDownItems) {
+                return;     // a recent files category: its submenu opens
+            }
 
             if(qmi.Genre == MenuGenre.Group) {
                 OpenGroup(qmi.Text);
@@ -1532,7 +1535,7 @@ namespace QTTabBarLib {
                         ErrorDialogParentHandle = Handle
                     };
                     Process.Start(startInfo);
-                    StaticReg.ExecutedPathsList.Add(toolTipText);
+                    RecentFiles.Add(toolTipText);
                 }
                 catch {
                     QTUtility.SoundPlay();
@@ -1763,7 +1766,7 @@ namespace QTTabBarLib {
                 if(Config.Desktop.IncludeRecentFile) {
                     lst[ITEMINDEX_RECENTFILE] = true;
 
-                    lstRecentFileItems = MenuUtility.CreateRecentFilesItems();
+                    lstRecentFileItems = MenuUtility.CreateRecentFilesItems(dropDowns_ItemClicked, dropDowns_ItemRightClicked);
                 }
                 else {
                     contextMenu.Items.Remove(tmiLabel_RecentFile);

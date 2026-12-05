@@ -243,7 +243,7 @@ namespace QTTabBarLib {
                             if(key3 != null) {
                                 List<string> list2 = key3.GetValueNames().Select(str5 =>
                                         (string)key3.GetValue(str5)).ToList();
-                                StaticReg.ExecutedPathsList = new UniqueList<string>(list2, Config.Misc.FileHistoryCount);
+                                StaticReg.ExecutedPathsList = new UniqueList<string>(list2, RecentFiles.Capacity);
                             }
                         }
                         RefreshLockedTabsList();

@@ -560,6 +560,8 @@ namespace QTTabBarLib {
             public int TabHistoryCount           { get; set; }
             public bool KeepRecentFiles          { get; set; }
             public int FileHistoryCount          { get; set; }
+            // Recent files by kind, one "Name: ext, ext" per entry; null means RecentFiles.DefaultLines.
+            public string[] FileCategories       { get; set; }
             public int NetworkTimeout            { get; set; }
             public bool AutoUpdate               { get; set; }
             public bool SoundBox { get; set; }
@@ -1175,7 +1177,8 @@ namespace QTTabBarLib {
                     : null;
             QTUtility.ValidateTextResources();
             StaticReg.ClosedTabHistoryList.MaxCapacity = Config.Misc.TabHistoryCount;
-            StaticReg.ExecutedPathsList.MaxCapacity = Config.Misc.FileHistoryCount;
+            StaticReg.ExecutedPathsList.MaxCapacity = RecentFiles.Capacity;
+            RecentFiles.Trim();
             DropDownMenuBase.InitializeMenuRenderer();
             ContextMenuStripEx.InitializeMenuRenderer();
             PluginManager.RefreshPlugins();

@@ -109,6 +109,28 @@
                 Margin="5,2"
                 Width="75"/>
         </Grid>
+        <!-- Recent files by kind (RecentFiles); texts set in code. -->
+        <StackPanel
+            Margin="30,2,10,4"
+            Orientation="Vertical">
+            <TextBlock x:Name="txtFileCategoriesHelp"
+                TextWrapping="Wrap"
+                Margin="0,0,0,3"/>
+            <TextBox x:Name="txtFileCategories"
+                AcceptsReturn="True"
+                FontFamily="Consolas, MS Gothic, Segoe UI"
+                Height="86"
+                HorizontalScrollBarVisibility="Auto"
+                IsEnabled="{Binding Path=IsChecked, ElementName=chkKeepRecentFiles}"
+                TextWrapping="NoWrap"
+                VerticalScrollBarVisibility="Auto"/>
+            <Button x:Name="btnFileCategoriesDefault"
+                Click="btnFileCategoriesDefault_Click"
+                HorizontalAlignment="Left"
+                Height="23"
+                Margin="0,3,0,0"
+                Padding="8,0"/>
+        </StackPanel>
         <Label
             Content="{qt:Resx Key=Options_Page05_General, Index=7}"
             Style="{StaticResource SectionHeaderStyle}"/>

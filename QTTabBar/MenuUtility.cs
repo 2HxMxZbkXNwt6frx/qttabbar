@@ -202,26 +202,61 @@ namespace QTTabBarLib {
             };
         }
 
-        // todo: check vs quizo's
-        public static List<ToolStripItem> CreateRecentFilesItems() {
+        // The recent files, newest first. With handlers, each category of RecentFiles that has
+        // files becomes a submenu (its own drop-down, so it gets the handlers too), followed by
+        // the files of no category; without handlers, or with one group only, a flat list.
+        public static List<ToolStripItem> CreateRecentFilesItems(ToolStripItemClickedEventHandler onClick = null,
+                ItemRightClickedEventHandler onRightClick = null) {
             List<ToolStripItem> ret = new List<ToolStripItem>();
             List<string> toRemove = new List<string>();
+            List<RecentFiles.Category> categories = RecentFiles.Categories;
+            List<QMenuItem>[] groups = new List<QMenuItem>[categories.Count + 1];   // last: no category
+            for(int i = 0; i < groups.Length; i++) groups[i] = new List<QMenuItem>();
             if(StaticReg.ExecutedPathsList.Count > 0) {
                 foreach(string path in StaticReg.ExecutedPathsList.Reverse()) {
                     if(QTUtility2.IsNetworkPath(path) || File.Exists(path)) {
                         QMenuItem item = new QMenuItem(QTUtility2.MakeNameEllipsis(Path.GetFileName(path)), MenuGenre.RecentFile);
                         item.Path = item.ToolTipText = path;
                         item.SetImageReservationKey(path, Path.GetExtension(path));
-                        ret.Add(item);
+                        int c = RecentFiles.CategoryOf(path, categories);
+                        groups[c < 0 ? categories.Count : c].Add(item);
                     }
                     else {
                         toRemove.Add(path);
-                    }   
+                    }
                 }
             }
             foreach(string str in toRemove) {
                 StaticReg.ExecutedPathsList.Remove(str);
             }
+            int nonEmpty = groups.Count(g => g.Count > 0);
+            if(onClick == null || nonEmpty <= 1) {
+                foreach(List<QMenuItem> g in groups) ret.AddRange(g.Cast<ToolStripItem>());
+                return ret;
+            }
+            for(int i = 0; i < categories.Count; i++) {
+                if(groups[i].Count == 0) continue;
+                DropDownMenuReorderable dropDown = new DropDownMenuReorderable(null);
+                dropDown.ReorderEnabled = false;
+                dropDown.ImageList = QTUtility.ImageListGlobal;
+                dropDown.ItemClicked += onClick;
+                if(onRightClick != null) dropDown.ItemRightClicked += onRightClick;
+                dropDown.AddItemsRange(groups[i].Cast<ToolStripItem>().ToArray(), "recentFile");
+                // A folder, not a file: the menus' click handlers leave it to open its submenu.
+                string categoryName = categories[i].Name;
+                QMenuItem categoryItem = new QMenuItem(categoryName + " (" + groups[i].Count + ")", MenuTarget.VirtualFolder, MenuGenre.RecentFile);
+                categoryItem.SetImageReservationKey(groups[i][0].Path, Path.GetExtension(groups[i][0].Path));
+                categoryItem.DropDown = dropDown;
+                // A file removed from the list (right-click) leaves the count; an empty category goes.
+                dropDown.ItemRemoved += (sender, e) => {
+                    if(categoryItem.IsDisposed || dropDown.Disposing || dropDown.IsDisposed) return;
+                    int count = dropDown.Items.Count;
+                    categoryItem.Text = categoryName + " (" + count + ")";
+                    if(count == 0) categoryItem.Available = false;
+                };
+                ret.Add(categoryItem);
+            }
+            ret.AddRange(groups[categories.Count].Cast<ToolStripItem>());
             return ret;
         }
 

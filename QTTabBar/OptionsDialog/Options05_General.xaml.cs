@@ -17,6 +17,7 @@
 
 using System;
 using System.Diagnostics;
+using System.Linq;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
@@ -27,18 +28,36 @@ namespace QTTabBarLib {
     internal partial class Options05_General : OptionsDialogTab {
         public Options05_General() {
             InitializeComponent();
+            bool ja = QTUtility.IsJapanese;
+            txtFileCategoriesHelp.Text = ja
+                    ? "開いたファイルを種類ごとに分けて残します。1 行に 1 つ、「名前: 拡張子, 拡張子」の形で書きます。種類ごとに上の件数まで残り、メニューでは種類ごとのサブメニューになります。どれにも当たらないファイルはそのまま並びます。"
+                    : "Recent files are kept by kind. One kind per line, as \"Name: ext, ext\". Each kind keeps the number above and gets a submenu; files of no kind are listed as they are.";
+            btnFileCategoriesDefault.Content = ja ? "既定に戻す" : "Defaults";
         }
 
         public override void InitializeConfig() {
             btnRecentFilesClear.DataContext = btnRecentTabsClear.DataContext = new RecentButtonBinding();
+            txtFileCategories.Text = string.Join(Environment.NewLine, WorkingConfig.misc.FileCategories ?? RecentFiles.DefaultLines());
+        }
+
+        private void btnFileCategoriesDefault_Click(object sender, RoutedEventArgs e) {
+            txtFileCategories.Text = string.Join(Environment.NewLine, RecentFiles.DefaultLines());
         }
 
         public override void ResetConfig() {
             DataContext = WorkingConfig.misc = new Config._Misc();
+            txtFileCategories.Text = string.Join(Environment.NewLine, RecentFiles.DefaultLines());
         }
 
         public override void CommitConfig() {
-            // Not needed; everything is done through bindings
+            // Everything else is done through bindings. Lines are kept as written, minus the
+            // empty ones; RecentFiles.Parse skips any it cannot read.
+            string[] lines = txtFileCategories.Text
+                    .Split(new[] { "\r\n", "\n" }, StringSplitOptions.None)
+                    .Select(l => l.Trim())
+                    .Where(l => l.Length > 0)
+                    .ToArray();
+            WorkingConfig.misc.FileCategories = lines.SequenceEqual(RecentFiles.DefaultLines()) ? null : lines;
         }
 
         private void btnRecentFilesClear_Click(object sender, RoutedEventArgs e) {

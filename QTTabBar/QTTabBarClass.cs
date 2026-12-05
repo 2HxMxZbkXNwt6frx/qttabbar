@@ -1379,7 +1379,7 @@ namespace QTTabBarLib {
             while(tsmiExecuted.DropDownItems.Count > 0) {
                 tsmiExecuted.DropDownItems[0].Dispose();
             }
-            List<ToolStripItem> list = MenuUtility.CreateRecentFilesItems();
+            List<ToolStripItem> list = MenuUtility.CreateRecentFilesItems(menuitemExecuted_DropDownItemClicked, menuitemExecuted_ItemRightClicked);
             if(list.Count > 0) {
                 tsmiExecuted.DropDown.SuspendLayout();
                 tsmiExecuted.DropDownItems.AddRange(list.ToArray());
@@ -4575,7 +4575,7 @@ namespace QTTabBarLib {
                                 }
                             }
                             foreach(string str4 in list2) {
-                                StaticReg.ExecutedPathsList.Add(str4);
+                                RecentFiles.Add(str4);
                             }
                         }
                     }
@@ -5304,7 +5304,7 @@ namespace QTTabBarLib {
                 if(index > -1) {
                     using(IDLWrapper wrapper = ShellBrowser.GetItem(index)) {
                         if(wrapper != null && wrapper.Available && wrapper.IsFileSystemFile && File.Exists(wrapper.Path)) {
-                            StaticReg.ExecutedPathsList.Add(wrapper.Path);
+                            RecentFiles.Add(wrapper.Path);
                         }
                     }
                 }
@@ -5422,6 +5422,8 @@ namespace QTTabBarLib {
         }
 
         private void menuitemExecuted_DropDownItemClicked(object sender, ToolStripItemClickedEventArgs e) {
+            ToolStripDropDownItem category = e.ClickedItem as ToolStripDropDownItem;
+            if(category != null && category.HasDropDownItems) return;   // a category's submenu
             try {
                 string toolTipText = e.ClickedItem.ToolTipText;
                 ProcessStartInfo startInfo = new ProcessStartInfo(toolTipText);
@@ -5429,7 +5431,7 @@ namespace QTTabBarLib {
                 startInfo.ErrorDialog = true;
                 startInfo.ErrorDialogParentHandle = ExplorerHandle;
                 Process.Start(startInfo);
-                StaticReg.ExecutedPathsList.Add(toolTipText);
+                RecentFiles.Add(toolTipText);
             }
             catch {
                 QTUtility.SoundPlay();
@@ -5437,6 +5439,7 @@ namespace QTTabBarLib {
         }
 
         private void menuitemExecuted_ItemRightClicked(object sender, ItemRightClickedEventArgs e) {
+            if(string.IsNullOrEmpty(e.ClickedItem.ToolTipText)) return;    // a category's submenu
             using(IDLWrapper wrapper = new IDLWrapper(e.ClickedItem.ToolTipText)) {
                 e.HRESULT = shellContextMenu.Open(wrapper, e.IsKey ? e.Point : MousePosition, ((DropDownMenuReorderable)sender).Handle, true);
             }
@@ -6855,7 +6858,7 @@ namespace QTTabBarLib {
 
         // Files started from QTTabBar (Applications, command bars, ...), newest first.
         private bool ShowRecentFilesMenu() {
-            List<ToolStripItem> items = MenuUtility.CreateRecentFilesItems();
+            List<ToolStripItem> items = MenuUtility.CreateRecentFilesItems(menuitemExecuted_DropDownItemClicked, menuitemExecuted_ItemRightClicked);
             if(items.Count == 0) {
                 QTUtility.SoundPlay();
                 return true;
@@ -7198,7 +7201,7 @@ namespace QTTabBarLib {
                 });
                 QTUtility2.log("Process.Start");
                 if(Config.Misc.KeepRecentFiles) {
-                    StaticReg.ExecutedPathsList.Add(clickedItem.Path);
+                    RecentFiles.Add(clickedItem.Path);
                     QTUtility2.log("StaticReg.ExecutedPathsList.Add");
                 }
             }
