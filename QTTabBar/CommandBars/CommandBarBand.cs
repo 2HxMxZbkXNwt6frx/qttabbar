@@ -82,6 +82,12 @@ namespace QTTabBarLib {
         protected abstract bool IsVerticalBar { get; }
         protected abstract CommandBarItem[] Items { get; set; }
         protected abstract int IconSize { get; set; }
+
+        // IconSize is in pixels on the main display; this is the size on this window's display
+        // (BandObject.DpiScale).
+        private int ShownIconSize {
+            get { return Math.Max(MinIconSize, ScaleByDpi(IconSize)); }
+        }
         protected abstract bool ShowLabels { get; set; }
 
         protected CommandBarBand() {
@@ -163,14 +169,14 @@ namespace QTTabBarLib {
             base.GetBandInfo(dwBandID, dwViewMode, ref dbi);
             Size pref = toolStrip.GetPreferredSize(Size.Empty);
             if(IsVerticalBar) {
-                int width = Math.Max(pref.Width, IconSize + 12);
+                int width = Math.Max(pref.Width, ShownIconSize + 12);
                 if((dbi.dwMask & DBIM.ACTUAL) != 0) {
                     dbi.ptActual.X = width;
                     dbi.ptActual.Y = Size.Height;
                 }
                 if((dbi.dwMask & DBIM.MINSIZE) != 0) {
-                    dbi.ptMinSize.X = IconSize + 12;
-                    dbi.ptMinSize.Y = IconSize + 12;
+                    dbi.ptMinSize.X = ShownIconSize + 12;
+                    dbi.ptMinSize.Y = ShownIconSize + 12;
                 }
                 if((dbi.dwMask & DBIM.INTEGRAL) != 0) {
                     dbi.ptIntegral.X = 1;
@@ -212,8 +218,8 @@ namespace QTTabBarLib {
 
         private int BarHeight {
             get {
-                int text = ShowLabels ? Font.Height : 0;
-                return Math.Max(IconSize, text) + 10;
+                int text = ShowLabels ? ScaleByDpi(Font.Height) : 0;
+                return Math.Max(ShownIconSize, text) + ScaleByDpi(10);
             }
         }
 
@@ -512,11 +518,25 @@ namespace QTTabBarLib {
             }
         }
 
+        // The tool strip's font for this window's display, when that is not the main one.
+        private Font fontScaled;
+
+        // The window is on a display with another scale than before (BandObject.DpiScale): icons,
+        // labels and the bar's size follow it.
+        protected override void OnDpiChanged(int oldDpi, int newDpi) {
+            Font old = fontScaled;
+            toolStrip.Font = null;   // back to the default font
+            fontScaled = Math.Abs(DpiScale - 1f) < 0.001f ? null : ScaleFont(toolStrip.Font, DpiScale);
+            if(fontScaled != null) toolStrip.Font = fontScaled;
+            if(old != null) old.Dispose();
+            Rebuild();
+        }
+
         private void Rebuild() {
             try {
                 toolStrip.SuspendLayout();
                 ClearItems();
-                toolStrip.ImageScalingSize = new Size(IconSize, IconSize);
+                toolStrip.ImageScalingSize = new Size(ShownIconSize, ShownIconSize);
                 toolStrip.ForeColor = TextColor;
                 CommandBarItem[] items = Items ?? new CommandBarItem[0];
                 for(int i = 0; i < items.Length; i++) {
@@ -568,7 +588,7 @@ namespace QTTabBarLib {
                 return new ToolStripSeparator();
             }
             string text = DisplayText(item);
-            Image image = ItemImage(item, IconSize);
+            Image image = ItemImage(item, ShownIconSize);
             ToolStripItem button;
             if(item.Type == CommandBarItemType.Menu) {
                 // Opens its child items, on the button or the arrow.

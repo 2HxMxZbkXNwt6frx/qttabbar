@@ -156,8 +156,9 @@ namespace QTTabBarLib {
 
         public event EventHandler ResizeComplete;
 
-        public ToolStripSearchBox(bool fLarge, bool fLocked, string strDefText, int tbWidth)
-            : base(CreateControlInstance(fLarge, strDefText, tbWidth)) {
+        // scale: the bar's DpiScale (BandObject), for a display with another scale than the main one.
+        public ToolStripSearchBox(bool fLarge, bool fLocked, string strDefText, int tbWidth, float scale = 1f)
+            : base(CreateControlInstance(fLarge, strDefText, tbWidth, scale)) {
             AutoSize = false;
             Padding = fLarge ? new Padding(4, 0, 4, 0) : new Padding(2, 0, 2, 0);
             tb = (TextBox)Control;
@@ -165,14 +166,14 @@ namespace QTTabBarLib {
             this.fLocked = fLocked;
         }
 
-        private static Control CreateControlInstance(bool fLarge, string strDefText, int tbWidth) {
+        private static Control CreateControlInstance(bool fLarge, string strDefText, int tbWidth, float scale) {
             TextBox box = new TextBox();
             box.AutoSize = QTUtility.IsXP;
             box.ForeColor = SystemColors.GrayText;
             box.Text = strDefText;
             box.ImeMode = ImeMode.NoControl;
-            box.Size = new Size(tbWidth, fLarge ? 0x18 : 0x12);
-            box.Font = new Font(SystemFonts.IconTitleFont.FontFamily, fLarge ? 9f : (!QTUtility.IsXP ? 8.25f : 9f));
+            box.Size = new Size(tbWidth, (int)Math.Round((fLarge ? 0x18 : 0x12) * scale));
+            box.Font = new Font(SystemFonts.IconTitleFont.FontFamily, (fLarge ? 9f : (!QTUtility.IsXP ? 8.25f : 9f)) * scale);
             return box;
         }
 

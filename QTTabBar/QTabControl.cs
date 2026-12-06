@@ -21,6 +21,7 @@ using System.ComponentModel;
 using System.Drawing;
 using System.Windows.Forms;
 using System.Windows.Forms.VisualStyles;
+using BandObjectLib;
 using QTTabBarLib.Interop;
 
 namespace QTTabBarLib {
@@ -78,6 +79,8 @@ namespace QTTabBarLib {
         private int iTabMouseOnButtonsIndex = -1;
         private Size itemSize = new Size(100, 0x18);
         private int iToolTipIndex = -1;
+        // The bar's DpiScale (BandObject): tab sizes and fonts are multiplied by it.
+        private float dpiScale = 1f;
         private int maxAllowedTabWidth = 10;
         private int minAllowedTabWidth = 10;
         private QTabItem selectedTabPage;
@@ -1981,14 +1984,9 @@ namespace QTTabBarLib {
                 sizeMode = TabSizeMode.Normal;
                 fLimitSize = true; // Config.LimitedWidthTabs;
             }
-            if((Config.Skin.TabMaxWidth >= Config.Skin.TabMinWidth) && (Config.Skin.TabMinWidth > 9)) {
-                maxAllowedTabWidth = Config.Skin.TabMaxWidth;
-                minAllowedTabWidth = Config.Skin.TabMinWidth;
-            }
-            itemSize = new Size(maxAllowedTabWidth, Config.Skin.TabHeight);
+            ApplySizes();
             fActiveTxtBold = Config.Skin.ActiveTabInBold;
             fForceClassic = Config.Skin.UseTabSkin;
-            SetFont(Config.Skin.TabTextFont);
             sizingMargin = Config.Skin.TabSizeMargin + new Padding(0, 0, 1, 1);
             if(Config.Skin.UseTabSkin && Config.Skin.TabImageFile.Length > 0) {
                 SetTabImages(QTTabBarClass.CreateTabImage());
@@ -2072,9 +2070,10 @@ namespace QTTabBarLib {
         // and every font it disposes is one it created. (The old code left a variant pointing at the
         // shared font when building it failed and disposed it on the next refresh; with many windows
         // refreshing at once that corrupted the native heap and crashed Explorer.)
+        // The copy is also scaled for this window's display (see SetDpiScale).
         private void SetFont(Font fnt) {
             Font[] old = { fntOwn, fntBold, fnt_Underline, fntBold_Underline, fntSubText, fntDriveLetter };
-            fntOwn = CloneFont(fnt) ?? CloneFont(Control.DefaultFont);
+            fntOwn = CloneFont(fnt, dpiScale) ?? CloneFont(Control.DefaultFont, dpiScale);
             // Control.Font keeps its current object when the new one is equal by value (same face
             // and size), and that old object is disposed below; clear it first so the copy sticks.
             Font = null;
@@ -2084,16 +2083,16 @@ namespace QTTabBarLib {
             fntBold_Underline = DeriveFont(fntOwn, () => new Font(fntBold, FontStyle.Underline), "fntBold_Underline");
             float sizeInPoints = fntOwn.SizeInPoints;
             fntSubText = DeriveFont(fntOwn, () => new Font(fntOwn.FontFamily, (sizeInPoints > 8.25f) ? (sizeInPoints - 0.75f) : sizeInPoints), "fntSubText");
-            fntDriveLetter = DeriveFont(fntOwn, () => new Font(fntOwn.FontFamily, 8.25f), "fntDriveLetter");
+            fntDriveLetter = DeriveFont(fntOwn, () => new Font(fntOwn.FontFamily, 8.25f * dpiScale), "fntDriveLetter");
             QTabItem.TabFont = fntOwn;
             foreach(Font f in old) {
                 if(f != null) f.Dispose();
             }
         }
 
-        private static Font CloneFont(Font fnt) {
+        private static Font CloneFont(Font fnt, float scale) {
             try {
-                return fnt == null ? null : (Font)fnt.Clone();
+                return fnt == null ? null : BandObject.ScaleFont(fnt, scale);
             }
             catch(Exception e) {
                 QTUtility2.MakeErrorLog(e, "SetFont clone");
@@ -2168,6 +2167,27 @@ namespace QTTabBarLib {
                 bitmap5.Dispose();
                 bitmap6.Dispose();
             }
+        }
+
+        // Tab sizes and font from the options, for this window's display (dpiScale).
+        private void ApplySizes() {
+            if((Config.Skin.TabMaxWidth >= Config.Skin.TabMinWidth) && (Config.Skin.TabMinWidth > 9)) {
+                maxAllowedTabWidth = BandObject.ScaleBy(dpiScale, Config.Skin.TabMaxWidth);
+                minAllowedTabWidth = BandObject.ScaleBy(dpiScale, Config.Skin.TabMinWidth);
+            }
+            itemSize = new Size(maxAllowedTabWidth, BandObject.ScaleBy(dpiScale, Config.Skin.TabHeight));
+            SetFont(Config.Skin.TabTextFont);
+        }
+
+        // The window moved to a display with another scale (BandObject.DpiScale): resize the tabs.
+        public void SetDpiScale(float scale) {
+            if(Math.Abs(scale - dpiScale) < 0.001f) return;
+            dpiScale = scale;
+            ApplySizes();
+            foreach(QTabItem item in TabPages) {
+                item.RefreshRectangle();
+            }
+            Invalidate();
         }
 
         public int SetTabRowType(int iType) {

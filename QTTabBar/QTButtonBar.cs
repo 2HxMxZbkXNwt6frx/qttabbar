@@ -178,24 +178,25 @@ namespace QTTabBarLib {
         internal const int MinIconSize = 8;
         internal const int MaxIconSize = 48;
 
-        private static int IconSize {
-            get { return QTUtility.ValidateMinMax(Config.BBar.IconSize, MinIconSize, MaxIconSize); }
+        // For this window's display: the option is in pixels on the main display (DpiScale).
+        private int IconSize {
+            get { return QTUtility.ValidateMinMax(ScaleByDpi(Config.BBar.IconSize), MinIconSize, MaxIconSize); }
         }
 
         // The image strips (and plugins) have 16 and 24 px icons: above 16 the 24 px ones are
         // scaled, up to 16 the 16 px ones.
-        private static bool LargeIcons {
+        private bool LargeIcons {
             get { return IconSize > 16; }
         }
 
-        private static int BarHeight {
+        private int BarHeight {
             // get { return Config.BBar.LargeButtons ? BARHEIGHT_LARGE : BARHEIGHT_SMALL; }
             // BARHEIGHT_LARGE_SMALL for 16 px icons, BARHEIGHT_LARGE_LARGE for 24, less for smaller.
             get { return IconSize + 20 + Math.Max(0, Math.Min(4, (IconSize - 16) / 2)); }
         }
 
         // A strip icon (button index) at the bar's icon size.
-        private static Image StripImage(int index) {
+        private Image StripImage(int index) {
             Bitmap image;
             lock(imgLock2) {
                 image = (LargeIcons ? imageStrip_Large[index - 1] : imageStrip_Small[index - 1])
@@ -206,7 +207,7 @@ namespace QTTabBarLib {
 
         // A plugin's 16 or 24 px button image at the bar's icon size (the plugin's own image is
         // left alone: it may keep it).
-        private static Image PluginImage(Image image) {
+        private Image PluginImage(Image image) {
             if(image == null || (image.Width == IconSize && image.Height == IconSize)) return image;
             return CommandBarIcons.Fit(new Bitmap(image), IconSize);
         }
@@ -475,11 +476,13 @@ namespace QTTabBarLib {
                         continue;
 
                     case BII_FILTERBAR: // Search box
+                        // Sized as on the main display, then scaled for this window's one.
                         searchBox = new ToolStripSearchBox(
-                                LargeIcons,
+                                QTUtility.ValidateMinMax(Config.BBar.IconSize, MinIconSize, MaxIconSize) > 16,
                                 Config.BBar.LockSearchBarWidth,
                                 ButtonItemsDisplayName[0x12], 
-                                SearchBoxWidth) {
+                                ScaleByDpi(SearchBoxWidth),
+                                DpiScale) {
                             ToolTipText = ButtonItemsDisplayName[20], 
                             Tag = index
                         };
@@ -1299,11 +1302,12 @@ namespace QTTabBarLib {
         }
 
         private void searchBox_ResizeComplete(object sender, EventArgs e) {
-            int width = SearchBoxWidth = searchBox.Width;
+            // Saved as on the main display: other windows may be on displays with other scales.
+            int width = SearchBoxWidth = Math.Max(1, (int)Math.Round(searchBox.Width / DpiScale));
             toolStrip.RaiseOnResize();
             InstanceManager.ButtonBarBroadcast(bbar => {
                 if(bbar.searchBox != null) {
-                    bbar.searchBox.Width = width;
+                    bbar.searchBox.Width = bbar.ScaleByDpi(width);
                     bbar.toolStrip.RaiseOnResize();
                 }
             }, false);
@@ -1943,8 +1947,19 @@ namespace QTTabBarLib {
         }
 
 
+        // The tool strip's font for this window's display, when that is not the main one.
+        private Font fontScaled;
+
+        // The window is on a display with another scale than before (BandObject.DpiScale): icons,
+        // labels, the search box and the bar's height follow it.
         protected override void OnDpiChanged(int oldDpi, int newDpi)
         {
+            Font old = fontScaled;
+            toolStrip.Font = null;   // back to the default font
+            fontScaled = Math.Abs(DpiScale - 1f) < 0.001f ? null : ScaleFont(toolStrip.Font, DpiScale);
+            if(fontScaled != null) toolStrip.Font = fontScaled;
+            if(old != null) old.Dispose();
+            CreateItems();
             RefreshHeight();
         }
 

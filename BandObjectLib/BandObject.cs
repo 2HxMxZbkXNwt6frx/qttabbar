@@ -488,11 +488,16 @@ namespace BandObjectLib {
                 }
 
                 RebarSubclass.MonitorSetInfo = true;
-                if(result == null || result.IsCompleted) {    
+                if(result == null || result.IsCompleted) {
                     result = BeginInvoke(new UnsetInfoDelegate(UnsetInfo));
                 }
             }
             Visible = fShow;
+            // The bar is in its Explorer window now: take that window's DPI, once the bar's own
+            // ShowDW has finished.
+            if(fShow && IsHandleCreated) {
+                BeginInvoke(new MethodInvoker(UpdateDpi));
+            }
         }
 
         public virtual int TranslateAcceleratorIO(ref MSG msg) {
@@ -572,7 +577,94 @@ namespace BandObjectLib {
             this.ResumeLayout(false);
         }
 
-        public int Dpi { get; private set; } 
+        // ------------------------------------------------------------------ per-monitor DPI
+        //
+        // Explorer is per-monitor DPI aware (v2), and so are the bars' windows: on a display whose
+        // scale differs from the main one (a 100% monitor beside a 150% main one) Explorer draws its
+        // own parts at that display's DPI. WinForms, though, sizes fonts in points by the process's
+        // system DPI (the main display's when Explorer started), and the bars' sizes are pixels
+        // chosen on that display, so the bars kept the main display's size there. DpiScale is this
+        // window's DPI over the system DPI: 1 on the main display, where nothing changes, and for
+        // example 96/144 on a 100% display beside a 150% one. The bars multiply their pixel sizes
+        // and font sizes by it.
+
+        private const int WM_DPICHANGED_AFTERPARENT = 0x02E3;
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        private static extern uint GetDpiForSystem();
+
+        // The process's system DPI (from the screen where GetDpiForSystem is missing).
+        public static int SystemDpi {
+            get {
+                int dpi = 0;
+                try {
+                    dpi = (int)GetDpiForSystem();
+                }
+                catch(EntryPointNotFoundException) {
+                    try {
+                        using(Graphics g = Graphics.FromHwnd(IntPtr.Zero)) dpi = (int)g.DpiY;
+                    }
+                    catch(Exception) {
+                    }
+                }
+                return dpi > 0 ? dpi : 96;
+            }
+        }
+
+        // This window's DPI: the system DPI until the bar is shown (see UpdateDpi).
+        public int Dpi { get; private set; } = SystemDpi;
+
+        public float DpiScale {
+            get { return (float)Dpi / SystemDpi; }
+        }
+
+        // A size in pixels chosen on the main display, for this window's display.
+        public int ScaleByDpi(int px) {
+            return ScaleBy(DpiScale, px);
+        }
+
+        public static int ScaleBy(float scale, int px) {
+            return Math.Abs(scale - 1f) < 0.001f ? px : Math.Max(1, (int)Math.Round(px * scale));
+        }
+
+        // A new font like this one with its size multiplied by scale; the caller owns it.
+        public static Font ScaleFont(Font font, float scale) {
+            if(Math.Abs(scale - 1f) < 0.001f) return (Font)font.Clone();
+            return new Font(font.FontFamily, Math.Max(1f, font.SizeInPoints * scale), font.Style,
+                    GraphicsUnit.Point, font.GdiCharSet, font.GdiVerticalFont);
+        }
+
+        // Reads this window's DPI and, when it changed, lets the bar resize itself.
+        protected void UpdateDpi() {
+            if(!IsHandleCreated || IsDisposed) return;
+            int dpi;
+            try {
+                dpi = (int)GetDpiForWindow(Handle);
+            }
+            catch(EntryPointNotFoundException) {
+                return;
+            }
+            if(dpi <= 0 || dpi == Dpi) return;
+            int old = Dpi;
+            Dpi = dpi;
+            Util2.bandLog("BandObject DPI " + old + " -> " + dpi + " (system " + SystemDpi + ")");
+            try {
+                OnDpiChanged(old, dpi);
+            }
+            catch(Exception e) {
+                Util2.err("OnDpiChanged " + e);
+            }
+        }
+
+        protected override void WndProc(ref Message m) {
+            base.WndProc(ref m);
+            // Sent to every window inside an Explorer window after that window's DPI changed (it
+            // was moved to another display, or its display's scale was changed).
+            if(m.Msg == WM_DPICHANGED_AFTERPARENT) UpdateDpi();
+        }
 
         public float Scaling
         {
@@ -606,6 +698,8 @@ namespace BandObjectLib {
         }*/
 
 
+        // On the window's thread, with Dpi and DpiScale already changed: after the window moved to a
+        // display with another scale, and once when the bar is first shown on such a display.
         protected virtual void OnDpiChanged(int oldDpi, int newDpi)
         {
         }

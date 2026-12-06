@@ -8193,9 +8193,14 @@ namespace QTTabBarLib {
             }
         }
 
+        // The window is on a display with another scale than before (BandObject.DpiScale): tabs,
+        // their font and the bar's height follow it.
         protected override void OnDpiChanged(int oldDpi, int newDpi)
         {
-            QTUtility2.log("QTTabBarClass OnDpiChanged");
+            QTUtility2.log("QTTabBarClass OnDpiChanged " + oldDpi + " -> " + newDpi);
+            if(tabControl1 == null || tabControl1.IsDisposed) return;
+            tabControl1.SetDpiScale(DpiScale);
+            MinSize = new Size(150, ScaleByDpi(Config.Skin.TabHeight) + 2);
             int iType = 0;
             if (Config.Tabs.MultipleTabRows)
             {
@@ -8658,7 +8663,7 @@ namespace QTTabBarLib {
             // BandHeight = (count * (Config.Skin.TabHeight - 3 )) ;
             // BandHeight = (count * (Config.Skin.TabHeight - 3));
             // BandHeight = (count * (Config.Skin.TabHeight + BandHeightSpace));
-            BandHeight = (count * (Config.Skin.TabHeight) + BandHeightSpace);
+            BandHeight = (count * ScaleByDpi(Config.Skin.TabHeight) + BandHeightSpace);
             // BandHeight = (count * (Config.Skin.TabHeight + 10 )) ;
             // fix bug
             /**
