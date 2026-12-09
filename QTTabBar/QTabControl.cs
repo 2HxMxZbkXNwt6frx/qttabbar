@@ -2083,7 +2083,7 @@ namespace QTTabBarLib {
             fntBold_Underline = DeriveFont(fntOwn, () => new Font(fntBold, FontStyle.Underline), "fntBold_Underline");
             float sizeInPoints = fntOwn.SizeInPoints;
             fntSubText = DeriveFont(fntOwn, () => new Font(fntOwn.FontFamily, (sizeInPoints > 8.25f) ? (sizeInPoints - 0.75f) : sizeInPoints), "fntSubText");
-            fntDriveLetter = DeriveFont(fntOwn, () => new Font(fntOwn.FontFamily, 8.25f * dpiScale), "fntDriveLetter");
+            fntDriveLetter = DeriveFont(fntOwn, () => new Font(fntOwn.FontFamily, BandObject.ScaleFontSize(8.25f, dpiScale)), "fntDriveLetter");
             QTabItem.TabFont = fntOwn;
             foreach(Font f in old) {
                 if(f != null) f.Dispose();

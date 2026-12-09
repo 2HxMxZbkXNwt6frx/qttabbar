@@ -633,8 +633,60 @@ namespace BandObjectLib {
         // A new font like this one with its size multiplied by scale; the caller owns it.
         public static Font ScaleFont(Font font, float scale) {
             if(Math.Abs(scale - 1f) < 0.001f) return (Font)font.Clone();
-            return new Font(font.FontFamily, Math.Max(1f, font.SizeInPoints * scale), font.Style,
+            return new Font(font.FontFamily, ScaleFontSize(font.SizeInPoints, scale), font.Style,
                     GraphicsUnit.Point, font.GdiCharSet, font.GdiVerticalFont);
+        }
+
+        // A font size in points multiplied by scale, snapped to whole pixels at the system DPI.
+        // WinForms draws text with GDI fonts of Math.Ceiling(points * system DPI / 72) pixels, so
+        // 9 pt * 0.8 = 7.2000003 pt became 13 px instead of 12, and at such in-between sizes
+        // Windows draws Japanese text (taken from a linked font) at the unscaled size. The result
+        // is a hair under the target, so that the rounding up lands on it.
+        public static float ScaleFontSize(float sizeInPoints, float scale) {
+            if(Math.Abs(scale - 1f) < 0.001f) return sizeInPoints;
+            int dpi = SystemDpi;
+            int px = (int)Math.Ceiling(sizeInPoints * dpi / 72f - 0.001f);
+            int target = Math.Max(1, (int)Math.Round(px * scale));
+            return (target - 0.05f) * 72f / dpi;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct MONITORRECT {
+            public int left, top, right, bottom;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern IntPtr MonitorFromRect(ref MONITORRECT lprc, uint dwFlags);
+
+        [DllImport("shcore.dll")]
+        private static extern int GetDpiForMonitor(IntPtr hmonitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        // The DPI of the display that holds most of this rectangle in screen pixels (the nearest
+        // display if none), for a window that is about to be shown there, such as a menu; the
+        // system DPI where that cannot be read.
+        public static int DpiAt(Rectangle screenBounds) {
+            try {
+                MONITORRECT rc = new MONITORRECT {
+                    left = screenBounds.Left, top = screenBounds.Top,
+                    right = screenBounds.Left + Math.Max(1, screenBounds.Width),
+                    bottom = screenBounds.Top + Math.Max(1, screenBounds.Height)
+                };
+                IntPtr monitor = MonitorFromRect(ref rc, 2);   // MONITOR_DEFAULTTONEAREST
+                uint dpiX, dpiY;
+                if(monitor != IntPtr.Zero && GetDpiForMonitor(monitor, 0, out dpiX, out dpiY) == 0 && dpiY > 0) {   // MDT_EFFECTIVE_DPI
+                    return (int)dpiY;
+                }
+            }
+            catch(DllNotFoundException) {
+            }
+            catch(EntryPointNotFoundException) {
+            }
+            return SystemDpi;
+        }
+
+        // DpiAt over the system DPI: 1 on the main display.
+        public static float ScaleAt(Rectangle screenBounds) {
+            return (float)DpiAt(screenBounds) / SystemDpi;
         }
 
         // Reads this window's DPI and, when it changed, lets the bar resize itself.

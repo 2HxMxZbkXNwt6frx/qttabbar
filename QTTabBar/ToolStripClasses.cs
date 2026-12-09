@@ -173,7 +173,7 @@ namespace QTTabBarLib {
             box.Text = strDefText;
             box.ImeMode = ImeMode.NoControl;
             box.Size = new Size(tbWidth, (int)Math.Round((fLarge ? 0x18 : 0x12) * scale));
-            box.Font = new Font(SystemFonts.IconTitleFont.FontFamily, (fLarge ? 9f : (!QTUtility.IsXP ? 8.25f : 9f)) * scale);
+            box.Font = new Font(SystemFonts.IconTitleFont.FontFamily, BandObjectLib.BandObject.ScaleFontSize(fLarge ? 9f : (!QTUtility.IsXP ? 8.25f : 9f), scale));
             return box;
         }
 

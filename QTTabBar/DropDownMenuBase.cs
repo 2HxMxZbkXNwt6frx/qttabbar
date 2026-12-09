@@ -178,7 +178,10 @@ namespace QTTabBarLib {
                 fFirstDropDownOpened = true;
             }
             base.OnOpening(e);
+            if(!e.Cancel) scaler.Apply(this);
         }
+
+        private readonly MenuScaler scaler = new MenuScaler();
 
         protected override void OnPreviewKeyDown(PreviewKeyDownEventArgs e) {
             if(!fRespondModKeys) {
@@ -662,6 +665,79 @@ namespace QTTabBarLib {
         private void SetRenderer() {
             Renderer = menuRenderer;
             ShowCheckMargin = (nCurrentRenderer == 2) || fDefaultShowCheckMargin;
+        }
+
+        protected override void OnOpening(CancelEventArgs e) {
+            base.OnOpening(e);
+            if(!e.Cancel) scaler.Apply(this);
+        }
+
+        private readonly MenuScaler scaler = new MenuScaler();
+    }
+
+    // Menus on a display whose scale differs from the main one. WinForms sizes menu text by the
+    // process's system DPI (the main display's when Explorer started) and does not rescale a menu
+    // that opens on another display, so with a 150% main display the menus stayed 150% on a 100%
+    // display. When a menu opens (its position is set by then, and the Opening handlers have
+    // added its items), its font is scaled by the DPI of the display it opens on over the system
+    // DPI; WinForms then resizes it and places it again beside its item or at its point. Icons
+    // and margins are fixed pixels in WinForms at any system DPI, so the menu looks as it would
+    // with that display as the main one. On the main display the factor is 1: nothing changes.
+    internal sealed class MenuScaler {
+        // Scaled fonts, shared by the menus of one thread (fonts are kept per thread, as
+        // ToolStripManager.DefaultFont is).
+        [ThreadStatic]
+        private static Dictionary<string, Font> fonts;
+
+        private Font applied;    // the font this put on the menu; null: the menu has its own font
+        private Font baseFont;   // the menu's font before scaling (its default font, mostly)
+
+        public void Apply(ToolStrip menu) {
+            try {
+                if(applied != null && !ReferenceEquals(menu.Font, applied)) {
+                    applied = null;   // other code set a font since: that one is the base now
+                }
+                float scale = BandObjectLib.BandObject.ScaleAt(menu.Bounds);
+                if(Math.Abs(scale - 1f) < 0.01f) {
+                    if(applied != null) {
+                        // Back to the default font, or to the menu's own if it had one.
+                        menu.Font = null;
+                        if(!ReferenceEquals(menu.Font, baseFont)) menu.Font = baseFont;
+                        applied = null;
+                    }
+                }
+                else {
+                    if(applied == null) baseFont = menu.Font;
+                    Font scaled = GetFont(baseFont, scale, null);
+                    if(!ReferenceEquals(menu.Font, scaled)) menu.Font = scaled;
+                    applied = scaled;
+                }
+                // Items with a font of their own (an underlined start-up group) keep their style
+                // at the menu's size.
+                Font menuFont = menu.Font;
+                foreach(ToolStripItem item in menu.Items) {
+                    Font f = item.Font;
+                    if(f.Style != menuFont.Style && Math.Abs(f.SizeInPoints - menuFont.SizeInPoints) > 0.01f) {
+                        item.Font = GetFont(menuFont, 1f, f.Style);
+                    }
+                }
+            }
+            catch(Exception ex) {
+                QTUtility2.MakeErrorLog(ex, "MenuScaler");
+            }
+        }
+
+        private static Font GetFont(Font font, float scale, FontStyle? style) {
+            FontStyle fs = style ?? font.Style;
+            float size = BandObjectLib.BandObject.ScaleFontSize(font.SizeInPoints, scale);
+            string key = font.Name + "|" + (int)Math.Round(size * 100) + "|" + (int)fs + "|" + font.GdiCharSet + "|" + font.GdiVerticalFont;
+            if(fonts == null) fonts = new Dictionary<string, Font>();
+            Font f;
+            if(!fonts.TryGetValue(key, out f)) {
+                f = new Font(font.FontFamily, size, fs, GraphicsUnit.Point, font.GdiCharSet, font.GdiVerticalFont);
+                fonts[key] = f;
+            }
+            return f;
         }
     }
 }
