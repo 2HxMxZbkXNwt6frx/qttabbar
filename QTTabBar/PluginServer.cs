@@ -710,13 +710,19 @@ namespace QTTabBarLib {
             }
 
             internal sealed class TabWrapper : ITab {
-                private QTabItem tab;
+                private QTabItem tabItem;
                 private QTTabBarClass tabBar;
 
                 public TabWrapper(QTabItem tab, QTTabBarClass tabBar) {
-                    this.tab = tab;
+                    tabItem = tab;
                     this.tabBar = tabBar;
-                    this.tab.Closed += tab_Closed;
+                }
+
+                // Null once the tab is closed. Checked on use instead of subscribing to
+                // QTabItem.Closed: GetTabs/SelectedTab make a new wrapper per call, and each
+                // subscription stayed on the tab until it closed.
+                private QTabItem tab {
+                    get { return tabItem == null || tabItem.IsClosed ? null : tabItem; }
                 }
 
                 public bool Browse(Address address) {
@@ -773,12 +779,6 @@ namespace QTTabBarLib {
                         }
                     }
                     return false;
-                }
-
-                private void tab_Closed(object sender, EventArgs e) {
-                    tab.Closed -= tab_Closed;
-                    tab = null;
-                    tabBar = null;
                 }
 
                 public Address Address {

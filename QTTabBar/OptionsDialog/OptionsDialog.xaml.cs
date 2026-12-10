@@ -108,8 +108,10 @@ namespace QTTabBarLib {
 
         public static void ForceClose() {
             lock(typeof(OptionsDialog)) {
-                if(instance != null) {
-                    instance.Dispatcher.Invoke(new Action(() => instance.Close()));
+                // Don't block the closing Explorer thread while holding the lock.
+                OptionsDialog dlg = instance;
+                if(dlg != null) {
+                    dlg.Dispatcher.BeginInvoke(new Action(() => dlg.Close()));
                 }
             }
         }
@@ -151,6 +153,20 @@ namespace QTTabBarLib {
                 if (!pulsed) {
                     lock(instanceThread) {
                         Monitor.PulseAll(instanceThread);
+                    }
+                }
+                else {
+                    // Show() threw after Open() returned: this thread exits without running its
+                    // dispatcher, so a later Open()/ForceClose() Invoke on it would wait forever.
+                    lock(typeof(OptionsDialog)) {
+                        instance = null;
+                    }
+                    try {
+                        // Destroys the half-shown window and aborts any queued operations.
+                        Dispatcher.CurrentDispatcher.InvokeShutdown();
+                    }
+                    catch (Exception ex2) {
+                        QTUtility2.MakeErrorLog(ex2, "OptionsDialog ThreadEntry shutdown");
                     }
                 }
             }
@@ -367,7 +383,10 @@ namespace QTTabBarLib {
             foreach(OptionsDialogTab tab in tabbedPanel.Items) {
                 tab.CommitConfig();
             }
-            ConfigManager.LoadedConfig = QTUtility2.DeepClone(WorkingConfig);
+            Config config = QTUtility2.DeepClone(WorkingConfig);
+            // Options doesn't edit the command bars: keep what they saved while this window was open.
+            config.cmdbars = ConfigManager.LoadedConfig.cmdbars;
+            ConfigManager.LoadedConfig = config;
             ConfigManager.WriteConfig();
             ConfigManager.UpdateConfig();
             if (Config.Window.AutoHookWindow != oldAutoHookWindow) {

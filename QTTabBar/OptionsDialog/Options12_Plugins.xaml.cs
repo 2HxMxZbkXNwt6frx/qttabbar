@@ -152,7 +152,8 @@ namespace QTTabBarLib {
         /// <param name="sender"></param>
         /// <param name="e"></param>
         private void btnPluginRemove_Click(object sender, RoutedEventArgs e) {
-            PluginEntry entry = (PluginEntry)((Button)sender).DataContext; 
+            // Also called from txtUndo_MouseUp, where sender is the Undo TextBlock.
+            PluginEntry entry = (PluginEntry)((FrameworkElement)sender).DataContext;
             PluginAssembly pluginAssembly = entry.PluginAssembly;
             if(pluginAssembly.PluginInformations.Count > 1) {
                 string plugins = pluginAssembly.PluginInformations.Select(info => info.Name).StringJoin(", ");
@@ -209,11 +210,11 @@ namespace QTTabBarLib {
         /// <param name="e"></param>
         private void btnEnablePlugin_Click(object sender, RoutedEventArgs e)
         {
+            // Only mark pending changes; CommitConfig applies Enabled, so Cancel/Undo can revert.
             foreach (PluginEntry entry in CurrentPlugins)
             {
-                
-                entry.Enabled = true;
-                entry.EnableOnClose = true;
+                entry.DisableOnClose = false;
+                entry.EnableOnClose = !entry.Enabled;
             }
         }
 
@@ -226,9 +227,8 @@ namespace QTTabBarLib {
         {
             foreach (PluginEntry entry in CurrentPlugins)
             {
-                entry.Enabled = false;
                 entry.EnableOnClose = false;
-                entry.DisableOnClose = true;
+                entry.DisableOnClose = entry.Enabled || entry.InstallOnClose;
             }
         }
 

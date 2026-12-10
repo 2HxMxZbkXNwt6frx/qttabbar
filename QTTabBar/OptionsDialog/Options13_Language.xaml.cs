@@ -352,10 +352,15 @@ namespace QTTabBarLib {
         #region Selection box events
         private void buildinCbx_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
+            // The SelectedIndex binding fires this once inside the OptionsDialog constructor
+            // (when tab.WorkingConfig is set); only a user change should apply anything.
+            if(!buildinCbx.IsLoaded) return;
             if ( true != radUseLangFileYes.IsChecked)
             {
                   WorkingConfig.lang.BuiltInLangSelectedIndex = buildinCbx.SelectedIndex;
-                  ConfigManager.LoadedConfig = QTUtility2.DeepClone(WorkingConfig);
+                  // Apply just the language now; other pending edits wait for OK/Apply.
+                  ConfigManager.LoadedConfig.lang.UseLangFile = false;
+                  ConfigManager.LoadedConfig.lang.BuiltInLangSelectedIndex = buildinCbx.SelectedIndex;
                   ConfigManager.WriteConfig();
                   ConfigManager.UpdateConfig();
                     //QTUtility.ValidateTextResources

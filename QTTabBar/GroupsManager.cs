@@ -48,8 +48,11 @@ namespace QTTabBarLib {
         public static IEnumerable<Group> Groups {
             get { return groupList; }
             set {
-                groupList = value.ToList();
-                groupDict = groupList.ToDictionary(g => g.Name, g => g);
+                // Build the dictionary first so a duplicate name cannot leave the two out of sync.
+                List<Group> list = value.ToList();
+                Dictionary<string, Group> dict = list.ToDictionary(g => g.Name, g => g);
+                groupList = list;
+                groupDict = dict;
                 SaveGroups();
             }
         }
@@ -131,8 +134,23 @@ namespace QTTabBarLib {
         }
 
         public static void HandleReorder(IEnumerable<ToolStripItem> items) {
-            Groups = items.Select(item => groupDict[item.Text]);
-            SaveGroups();
+            // Menus omit groups whose first path is missing (unplugged drive) and can be stale:
+            // reorder only the groups shown, keep the others in place, skip unknown names.
+            List<Group> shown = new List<Group>();
+            foreach(ToolStripItem item in items) {
+                Group g;
+                if(item.Text != null && groupDict.TryGetValue(item.Text, out g) && !shown.Contains(g)) {
+                    shown.Add(g);
+                }
+            }
+            if(shown.Count == 0) return;
+            HashSet<Group> shownSet = new HashSet<Group>(shown);
+            int next = 0;
+            List<Group> result = new List<Group>(groupList.Count);
+            foreach(Group g in groupList) {
+                result.Add(shownSet.Contains(g) ? shown[next++] : g);
+            }
+            Groups = result;    // the setter saves
         }
     }
 }

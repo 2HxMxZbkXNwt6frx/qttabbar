@@ -250,7 +250,8 @@ namespace QTTabBarLib {
         }
 
         protected override void OnMouseUp(MouseEventArgs mevent) {
-            if(!fLocked) {
+            // Only after a resize drag: a plain click must not save and broadcast the width.
+            if(!fLocked && fNowDragging) {
                 StartDrag(false);
             }
             base.OnMouseUp(mevent);

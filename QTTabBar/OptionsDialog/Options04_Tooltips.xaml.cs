@@ -99,6 +99,17 @@ namespace QTTabBarLib {
                     WorkingConfig.tips.ImageExt = new List<string> { };
                     Config.Tips.ImageExt = new List<string> { };
                 }
+
+                if (null != VideoFileTypes && VideoFileTypes.Count > 0)
+                {
+                    WorkingConfig.tips.VideoExt = VideoFileTypes.Select(entry => entry.DotExtension).ToList();
+                    Config.Tips.VideoExt = VideoFileTypes.Select(entry => entry.DotExtension).ToList();
+                }
+                else
+                {
+                    WorkingConfig.tips.VideoExt = new List<string> { };
+                    Config.Tips.VideoExt = new List<string> { };
+                }
             }
             catch (Exception exception)
             {

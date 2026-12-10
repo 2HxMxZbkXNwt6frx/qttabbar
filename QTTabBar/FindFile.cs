@@ -35,7 +35,10 @@ namespace QTTabBarLib {
         private const int MAX_WAITFORFILES = 0x20;
         private string path;
 
-        public FindFile(string path, bool fSearchHidden, bool fSearchSystem) {
+        // fProbeMappedDrives: also probe a folder on a mapped network drive. A caller that checks
+        // one folder (the sub-folder tip button) passes true; menus, which probe every visible
+        // folder item on first paint, leave it false and get "has sub-items" without a round trip.
+        public FindFile(string path, bool fSearchHidden, bool fSearchSystem, bool fProbeMappedDrives = false) {
             this.path = path;
             if(!this.path.EndsWith(@"\")) {
                 this.path = this.path + @"\";
@@ -43,7 +46,8 @@ namespace QTTabBarLib {
             this.path = this.path + "*";
             this.fSearchHidden = fSearchHidden;
             this.fSearchSystem = fSearchSystem;
-            if(this.path.StartsWith(@"\\")) {
+            // UNC paths are not probed, mapped network drives only on request: each probe is a network round trip.
+            if(this.path.StartsWith(@"\\") || (!fProbeMappedDrives && QTUtility2.IsNetworkPath(path))) {
                 fSubDirectoryFound = fSubFileFound = true;
             }
         }

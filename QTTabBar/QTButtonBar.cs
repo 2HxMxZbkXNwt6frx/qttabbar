@@ -97,7 +97,6 @@ namespace QTTabBarLib {
         private List<IntPtr> lstPUITEMIDCHILD = new List<IntPtr>();
         private DropDownMenuBase NavDropDown;
         private ToolStripSearchBox searchBox;
-        private ShellBrowserEx shellBrowser;
         private string strSearch = string.Empty;
         private Timer timerSearchBox_Rearrange;
         private Timer timerSerachBox_Search;
@@ -138,7 +137,9 @@ namespace QTTabBarLib {
         private void AddHistoryItems(ToolStripDropDownItem button) {
             QTTabBarClass tabBar = InstanceManager.GetThreadTabBar();
             if(tabBar != null) {
-                button.DropDownItems.Clear();
+                while(button.DropDownItems.Count > 0) {
+                    button.DropDownItems[0].Dispose();
+                }
                 List<QMenuItem> list = tabBar.CreateNavBtnMenuItems(true);
                 if(list.Count != 0) {
                     button.DropDownItems.AddRange(list.ToArray());
@@ -197,11 +198,7 @@ namespace QTTabBarLib {
 
         // A strip icon (button index) at the bar's icon size.
         private Image StripImage(int index) {
-            Bitmap image;
-            lock(imgLock2) {
-                image = (LargeIcons ? imageStrip_Large[index - 1] : imageStrip_Small[index - 1])
-                        .Clone(new Rectangle(Point.Empty, LargeIcons ? sizeLargeButton : sizeSmallButton), PixelFormat.Format32bppArgb);
-            }
+            Bitmap image = (LargeIcons ? imageStrip_Large : imageStrip_Small).Clone(index - 1, PixelFormat.Format32bppArgb);
             return CommandBarIcons.Fit(image, IconSize);
         }
 
@@ -238,6 +235,10 @@ namespace QTTabBarLib {
             toolStrip.Items.Clear();
             lstPluginCustomItem.Clear();
             foreach(ToolStripItem item in list) {
+                // The copy tool's menu is assigned, so the button does not dispose it.
+                if(item.Tag is int && (int)item.Tag == BII_MISCTOOL && item is ToolStripDropDownItem) {
+                    ((ToolStripDropDownItem)item).DropDown.Dispose();
+                }
                 item.Dispose();
             }
         }
@@ -378,15 +379,14 @@ namespace QTTabBarLib {
             return button;
         }
 		
-		// Lock controlling multi-threaded image access
-        private static object imgLock2 = new object();
-		
         internal bool CreateItems()
         {
             // Toolbar button label text
             string[] ButtonItemsDisplayName = QTUtility.TextResourcesDic["ButtonBar_BtnName"];
             ManageImageList();
             toolStrip.SuspendLayout();
+            // Always resume: an exception below would leave the bar never laid out again.
+            try {
             if(iSearchResultCount != -1) {
                 Explorer.Refresh();
             }
@@ -538,7 +538,7 @@ namespace QTTabBarLib {
                    at QTTabBarLib.QTButtonBar.CreateItems()
                    at QTTabBarLib.QTTabBarClass.RefreshOptions()
                  */
-                item.Image = StripImage(index);   // locks imgLock2 (by indiff)
+                item.Image = StripImage(index);   // clones under ImageStrip's lock (by indiff)
 
 
                 item.Tag = index;
@@ -562,7 +562,10 @@ namespace QTTabBarLib {
                 tabBar.rebarController.RefreshHeight();
             }
             RefreshButtons();
-            toolStrip.ResumeLayout();
+            }
+            finally {
+                toolStrip.ResumeLayout();
+            }
             toolStrip.RaiseOnResize();
             return true;
         }
@@ -699,7 +702,9 @@ namespace QTTabBarLib {
         }
 
         private static void ddmrGroupButton_ItemMiddleClicked(object sender, ItemRightClickedEventArgs e) {
-            InstanceManager.GetThreadTabBar().ReplaceByGroup(e.ClickedItem.Text);
+            QTTabBarClass tabBar = InstanceManager.GetThreadTabBar();
+            if(tabBar == null) return;
+            tabBar.ReplaceByGroup(e.ClickedItem.Text);
         }
 
         protected override void Dispose(bool disposing) {
@@ -737,6 +742,8 @@ namespace QTTabBarLib {
             Keys modifierKeys = ModifierKeys;
             switch(tag) {
                 case BII_NAVIGATION_DROPDOWN:
+                    // No tab bar in this window: nothing to navigate.
+                    if(tabbar == null) return;
                     MenuItemArguments mia = clickedItem.MenuItemArguments;
                     if(modifierKeys == Keys.Control) {
                         using(IDLWrapper wrapper = new IDLWrapper(mia.Path)) {
@@ -756,12 +763,13 @@ namespace QTTabBarLib {
                         g.Startup = !g.Startup;
                         GroupsManager.SaveGroups();
                     }
-                    else {
+                    else if(tabbar != null) {
                         tabbar.OpenGroup(e.ClickedItem.Text, modifierKeys == Keys.Control);
                     }
                     return;
 
                 case BII_RECENTTAB: // Recent tabs
+                    if(tabbar == null) return;
                     using(IDLWrapper wrapper = new IDLWrapper(clickedItem.Path)) {
                         tabbar.OpenNewTabOrWindow(wrapper);
                     }
@@ -911,16 +919,17 @@ namespace QTTabBarLib {
             Bitmap bitmap;
             Bitmap bitmap2;
             if(LoadExternalImage(path, out bitmap, out bitmap2)) {
-                imageStrip_Large.AddStrip(bitmap);
-                imageStrip_Small.AddStrip(bitmap2);
-                bitmap.Dispose();
-                bitmap2.Dispose();
+                // Before AddStrip, which applies it.
                 if(Path.GetExtension(path).PathEquals(".bmp")) {
                     imageStrip_Large.TransparentColor = imageStrip_Small.TransparentColor = Color.Magenta;
                 }
                 else {
                     imageStrip_Large.TransparentColor = imageStrip_Small.TransparentColor = Color.Empty;
                 }
+                imageStrip_Large.AddStrip(bitmap);
+                imageStrip_Small.AddStrip(bitmap2);
+                bitmap.Dispose();
+                bitmap2.Dispose();
                 return true;
             }
             return false;
@@ -1084,8 +1093,9 @@ namespace QTTabBarLib {
         }
 
         private static void navBranchRoot_DropDownItemClicked(object sender, ToolStripItemClickedEventArgs e) {
-            InstanceManager.GetThreadTabBar()
-                .NavigateBranchCurrent(((QMenuItem)e.ClickedItem).MenuItemArguments.Index);
+            QTTabBarClass tabBar = InstanceManager.GetThreadTabBar();
+            if(tabBar == null) return;
+            tabBar.NavigateBranchCurrent(((QMenuItem)e.ClickedItem).MenuItemArguments.Index);
         }
 
         protected override void OnExplorerAttached() {
@@ -1343,7 +1353,9 @@ namespace QTTabBarLib {
 
         // TODO clean
         private bool ShellViewIncrementalSearch(string str) {
-            var listView = InstanceManager.GetThreadTabBar().GetListView();
+            QTTabBarClass tabBar = InstanceManager.GetThreadTabBar();
+            if(tabBar == null) return false;
+            var listView = tabBar.GetListView();
             listView.HideSubDirTip(9);
             listView.HideThumbnailTooltip(9);
 
@@ -1377,7 +1389,7 @@ namespace QTTabBarLib {
                         return false;
                     }
                     view2.ItemCount(SVGIO.ALLVIEW, out num);
-                    AbstractListView lvw = InstanceManager.GetThreadTabBar().GetListView();
+                    AbstractListView lvw = tabBar.GetListView();
                     lvw.SetRedraw(false);
                     try {
                         Regex regex;
@@ -1539,8 +1551,9 @@ namespace QTTabBarLib {
         }
 
         private void toolStrip_MouseDoubleClick(object sender, MouseEventArgs e) {
-            if(toolStrip.GetItemAt(e.Location) == null) {
-                InstanceManager.GetThreadTabBar().OnMouseDoubleClick();
+            QTTabBarClass tabBar = InstanceManager.GetThreadTabBar();
+            if(toolStrip.GetItemAt(e.Location) == null && tabBar != null) {
+                tabBar.OnMouseDoubleClick();
             }
         }
 
@@ -1786,8 +1799,10 @@ namespace QTTabBarLib {
 
         private void userAppsSubDir_DoubleClicked(object sender, EventArgs e) {
             ddmrUserAppButton.Close();
+            QTTabBarClass tabBar = InstanceManager.GetThreadTabBar();
+            if(tabBar == null) return;
             using(IDLWrapper wrapper = new IDLWrapper(((QMenuItem)sender).Path)) {
-                InstanceManager.GetThreadTabBar().OpenNewTabOrWindow(wrapper);
+                tabBar.OpenNewTabOrWindow(wrapper);
             }
         }
 
@@ -1813,6 +1828,7 @@ namespace QTTabBarLib {
                 ddmrUserAppButton.Close(ToolStripDropDownCloseReason.AppClicked);
             }
             QTTabBarClass tabbar = InstanceManager.GetThreadTabBar();
+            if(tabbar != null && tabbar.IsDisposed) tabbar = null;
             int index = 0;
             int count = 0;
             // Check that tabbar is not null
@@ -1827,13 +1843,13 @@ namespace QTTabBarLib {
                 if(item.Tag == null) continue;
                 switch((int)item.Tag) {
                     case BII_NAVIGATION_BACK:
-                        item.Enabled = tabbar.CanNavigateBackward;
+                        item.Enabled = tabbar != null && tabbar.CanNavigateBackward;
                         break;
                     case BII_NAVIGATION_FWRD:
-                        item.Enabled = tabbar.CanNavigateForward;
+                        item.Enabled = tabbar != null && tabbar.CanNavigateForward;
                         break;
                     case BII_NAVIGATION_DROPDOWN:
-                        item.Enabled = tabbar.CanNavigateBackward || tabbar.CanNavigateForward;
+                        item.Enabled = tabbar != null && (tabbar.CanNavigateBackward || tabbar.CanNavigateForward);
                         break;
                     case BII_CLOSE_LEFT:
                         item.Enabled = index > 0;
@@ -1915,34 +1931,36 @@ namespace QTTabBarLib {
                     }
                     break;
 
-                case WM.DROPFILES:
-                    PInvoke.SendMessage(InstanceManager.GetThreadTabBar().Handle, 0x233, m.WParam, IntPtr.Zero);
+                case WM.DROPFILES: {
+                    QTTabBarClass dropBar = InstanceManager.GetThreadTabBar();
+                    if(dropBar != null) PInvoke.SendMessage(dropBar.Handle, 0x233, m.WParam, IntPtr.Zero);
                     return;
+                }
 
                 case WM.APP:
                     m.Result = toolStrip.IsHandleCreated ? toolStrip.Handle : IntPtr.Zero;
                     return;
 
-                case WM.CONTEXTMENU:
+                case WM.CONTEXTMENU: {
+                    QTTabBarClass menuBar = InstanceManager.GetThreadTabBar();
+                    // No tab bar in this window: DefWindowProc passes it on to the rebar (Explorer's menu).
+                    if(menuBar == null) break;
                     if(     (ddmrGroupButton == null || !ddmrGroupButton.Visible) &&
                             (ddmrUserAppButton == null || !ddmrUserAppButton.Visible) && 
                             (ddmrRecentlyClosed == null || !ddmrRecentlyClosed.Visible)) {
-                        InstanceManager.GetThreadTabBar().ShowContextMenu(false);
+                        menuBar.ShowContextMenu(false);
                     }
                     return;
+                }
             }
             base.WndProc(ref m);
         }
 
+        // Not cached: the tab bar disposes its wrapper in CloseDW and a new tab bar has a new one.
         private ShellBrowserEx ShellBrowser {
             get {
-                if(shellBrowser == null) {
-                    QTTabBarClass tabBar = InstanceManager.GetThreadTabBar();
-                    if(tabBar != null) {
-                        shellBrowser = tabBar.GetShellBrowser();
-                    }
-                }
-                return shellBrowser;
+                QTTabBarClass tabBar = InstanceManager.GetThreadTabBar();
+                return tabBar != null ? tabBar.GetShellBrowser() : null;
             }
         }
 
@@ -2031,6 +2049,14 @@ namespace QTTabBarLib {
 
         private static readonly object imgLock = new object();
 
+        // A copy of a cell. The strips are shared by all windows, which rebuild them in AddStrip
+        // on their own threads: GDI+ bitmaps must not be cloned while they are drawn on.
+        public Bitmap Clone(int index, PixelFormat format) {
+            lock(imgLock) {
+                return lstImages[index].Clone(new Rectangle(Point.Empty, size), format);
+            }
+        }
+
         public void AddStrip(Bitmap bmp) {
             int width = bmp.Width;
             int num2 = 0;
@@ -2049,7 +2075,7 @@ namespace QTTabBarLib {
                 System.InvalidOperationException: Object is currently in use elsewhere.
                    at System.Drawing.Graphics.FromImage(Image image)
                  */
-                lock ( imgLock ) // by indiff
+                lock ( imgLock ) // by indiff; also taken by Clone
                 {
                     if ((lstImages.Count > num2) && (lstImages[num2] != null))
                     {
@@ -2057,13 +2083,14 @@ namespace QTTabBarLib {
                         {
                             graphics.Clear(Color.Transparent);
                             graphics.DrawImage(image, 0, 0);
-                            image.Dispose();
-                            goto Label_00E4;
                         }
+                        image.Dispose();
+                    }
+                    else
+                    {
+                        lstImages.Add(image);
                     }
                 }
-                lstImages.Add(image);
-            Label_00E4:
                 num2++;
                 width -= size.Width;
                 rect.X += size.Width;

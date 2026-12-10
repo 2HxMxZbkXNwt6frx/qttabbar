@@ -180,8 +180,8 @@ namespace QTTabBarLib {
                         AutomationElement elem = factory.FromHandle(Handle);
                         if(elem == null) return -1;
                         return viewMode == FVM.LIST ? elem.GetRowCount() : elem.GetColumnCount();
-                    });
-                    if(pageCount == -1) return false;
+                    }, -1);
+                    if(pageCount <= 0) return false;
                     int page = focusedIdx % pageCount;
                     if(key == KeyNextItem && (page == pageCount - 1 || focusedIdx == itemCount - 1)) {
                         selectMe = focusedIdx - page;
@@ -258,7 +258,7 @@ namespace QTTabBarLib {
                 if(elem == null) return -1;
                 hotElement = new CachedListItemElement(elem, this);
                 return hotElement.Index;
-            });
+            }, -1);
         }
 
         public override bool HotItemIsSelected() {
@@ -461,7 +461,7 @@ namespace QTTabBarLib {
             return AutomationManager.DoQuery(factory => {
                 AutomationElement elem = factory.FromHandle(Handle);
                 return elem == null ? -1 : elem.GetVerticalScrollPercent();
-            });
+            }, -1.0);
         }
 
         public override void SetVerticalScrollPercent(double percent) {
@@ -480,6 +480,11 @@ namespace QTTabBarLib {
             if(!IsHotTrackingEnabled()) return;
             bool hasFocus = HasFocus();
             bool hasMouse = MouseIsOverListView();
+            if(!hasFocus && !hasMouse) {
+                // Nothing to look up: skip the blocking cross-thread query.
+                if(prevItem != -1) OnHotItemChanged(-1);
+                return;
+            }
             int nextItem = AutomationManager.DoQuery(factory => {
                 AutomationElement elem;
                 if(hasFocus) {
@@ -495,7 +500,7 @@ namespace QTTabBarLib {
                     return hotElement.Index;
                 }
                 return -1;
-            });
+            }, -1);
             if(nextItem != prevItem) {
                 OnHotItemChanged(nextItem);
             }

@@ -43,7 +43,7 @@ namespace QTTabBarLib {
         private QMenuItem lastKeyImageChangedItem;
         private QMenuItem lastMouseActiveItem;
         private IntPtr lparamPreviousMouseMove;
-        private List<QMenuItem> lstQMIResponds;
+        protected List<QMenuItem> lstQMIResponds;
         private static ToolStripRenderer menuRenderer;
         private static int nCurrentRenderer = -1;
 
@@ -588,6 +588,8 @@ namespace QTTabBarLib {
             }
             catch(Exception exception) {
                 QTUtility2.MakeErrorLog(exception, "MSG:" + m.Msg.ToString("X") + ", WPARAM:" + m.WParam.ToString("X") + ", LPARAM:" + m.LParam.ToString("X"));
+                // Without mod keys the exception came from the dispatch above: do not dispatch twice.
+                if(!fRespondModKeys) return;
             }
         Label_07C2:
             base.WndProc(ref m);

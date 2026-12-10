@@ -145,6 +145,8 @@ namespace QTTabBarLib {
 
         private void tvwApps_PreviewKeyDown(object sender, KeyEventArgs e) {
             if(NewHotkeyRequested == null) return;
+            // Keys typed while renaming in the EditableHeader belong to the TextBox, not the hotkey.
+            if(e.OriginalSource is TextBox) return;
             AppEntry entry = tvwApps.SelectedItem as AppEntry;
             if(entry == null || entry.IsFolder) return;
             Keys newKey;

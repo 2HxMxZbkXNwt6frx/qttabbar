@@ -157,7 +157,15 @@ namespace QuizoPlugins {
 			{
 				if( rkPlugin != null )
 				{
-					var obj  =  rkPlugin.GetValue( "MouseHoverTime", 5000 );
+					var obj  =  rkPlugin.GetValue( "MouseHoverTime", null );
+					if( obj == null )
+					{
+						// Older builds saved the value without the \Quizo\ part.
+						using( var rkOld = Registry.CurrentUser.OpenSubKey( CONSTANTS.REGISTRY_PLUGINSETTINGS + @"\" + REGNAME ) )
+						{
+							if( rkOld != null ) obj = rkOld.GetValue( "MouseHoverTime", null );
+						}
+					}
 					if( obj is int )
 					{
 						mouseHoverTime = (int)obj;
@@ -168,7 +176,7 @@ namespace QuizoPlugins {
 
 		private static void SaveSetting()
 		{
-			using( var rkPlugin = Registry.CurrentUser.CreateSubKey( CONSTANTS.REGISTRY_PLUGINSETTINGS + @"\" + REGNAME ) )
+			using( var rkPlugin = Registry.CurrentUser.CreateSubKey( CONSTANTS.REGISTRY_PLUGINSETTINGS + @"\Quizo\" + REGNAME ) )
 			{
 				if( rkPlugin != null )
 				{

@@ -290,6 +290,9 @@ struct MyData
 };
 //First ThreadID
 std::map<DWORD, MyData> m_duiList;//dui handle list
+//Guards m_duiList's tree: the hooks run on every Explorer thread. Only a thread's own entry is
+//erased on that thread, so its iterator stays valid after the lock is released.
+SRWLOCK m_duiLock = SRWLOCK_INIT;
 
 struct Config
 {
@@ -871,7 +874,9 @@ HWND WINAPI DetourCreateWindowExW(
             {
 	            data.ImgIndex = 0;
             }
+            AcquireSRWLockExclusive(&m_duiLock);
             m_duiList[GetCurrentThreadId()] = data;
+            ReleaseSRWLockExclusive(&m_duiLock);
 			// Box1(L" mydata load hWnd suc!");
             // Box1(L"map load suc tid " + GetCurrentThreadId());
         } else
@@ -889,6 +894,7 @@ HWND WINAPI DetourCreateWindowExW(
 BOOL WINAPI DetourDestroyWindow(HWND hWnd)
 {
     //Find and remove from list
+    AcquireSRWLockExclusive(&m_duiLock);
     auto iter = m_duiList.find(GetCurrentThreadId());
     if (iter != m_duiList.end())
     {
@@ -897,6 +903,7 @@ BOOL WINAPI DetourDestroyWindow(HWND hWnd)
 	        m_duiList.erase(iter);
         }
     }
+    ReleaseSRWLockExclusive(&m_duiLock);
     // Box1(L"destory window suc");
     return fpDestroyWindow(hWnd);
 }
@@ -908,7 +915,9 @@ HDC WINAPI DetourBeginPaint(HWND hWnd, LPPAINTSTRUCT lpPaint)
     //BeginPaint dui window
     HDC hDC = fpBeginPaint(hWnd, lpPaint);
 
+    AcquireSRWLockShared(&m_duiLock);
     auto iter = m_duiList.find(GetCurrentThreadId());
+    ReleaseSRWLockShared(&m_duiLock);
 
     if (iter != m_duiList.end()) {
         if (iter->second.hWnd == hWnd)
@@ -928,12 +937,10 @@ int WINAPI DetourFillRect(HDC hDC, const RECT* lprc, HBRUSH hbr)
 
 
 	// Box1(L"DetourFillRect in ");
+    AcquireSRWLockShared(&m_duiLock);
     auto iter = m_duiList.find(GetCurrentThreadId());
+    ReleaseSRWLockShared(&m_duiLock);
 
-	if (iter->second.hDC == hDC )
-	{
-		// Box1(L" resolve hdc suc" );
-	}
     if (iter != m_duiList.end()) {
         if (iter->second.hDC == hDC && m_config.imageList.size())
         {
@@ -1078,7 +1085,9 @@ HDC WINAPI DetourCreateCompatibleDC(HDC hDC)
     //CreateCompatibleDC is called before drawing the DUI
     HDC retDC = fpCreateCompatibleDC(hDC);
 
+    AcquireSRWLockShared(&m_duiLock);
     auto iter = m_duiList.find(GetCurrentThreadId());
+    ReleaseSRWLockShared(&m_duiLock);
     if (iter != m_duiList.end()) {
         if (iter->second.hDC == hDC)
         {

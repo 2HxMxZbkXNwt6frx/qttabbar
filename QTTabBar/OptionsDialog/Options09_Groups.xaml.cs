@@ -55,9 +55,17 @@ namespace QTTabBarLib {
 
         public override void CommitConfig() {
             try {
-            GroupsManager.Groups = new List<Group>(
-                    CurrentGroups.Select(g => new Group(
-                    g.Name, g.ShortcutKey, g.Startup, g.Folders.Select(f => f.Path).ToList())));
+            // Group names are dictionary keys in GroupsManager; give duplicates a suffix.
+            HashSet<string> names = new HashSet<string>();
+            List<Group> groups = new List<Group>();
+            foreach(GroupEntry g in CurrentGroups) {
+                string name = g.Name;
+                for(int i = 2; !names.Add(name); i++) {
+                    name = g.Name + " (" + i + ")";
+                }
+                groups.Add(new Group(name, g.ShortcutKey, g.Startup, g.Folders.Select(f => f.Path).ToList()));
+            }
+            GroupsManager.Groups = groups;
             }
             catch (Exception exception)
             {
@@ -147,6 +155,8 @@ namespace QTTabBarLib {
 
         private void tvwGroups_PreviewKeyDown(object sender, KeyEventArgs e) {
             if(NewHotkeyRequested == null) return;
+            // Keys typed while renaming in the EditableHeader belong to the TextBox, not the hotkey.
+            if(e.OriginalSource is TextBox) return;
             GroupEntry entry = tvwGroups.SelectedItem as GroupEntry;
             if(entry == null) return;
             Keys newKey;
@@ -179,6 +189,11 @@ namespace QTTabBarLib {
             }
             public Image Icon {
                 get {
+                    // SHGetFileInfo on an offline share blocks for the SMB timeout, and GroupEntry
+                    // reads this while Open() waits on Explorer's UI thread.
+                    if(QTUtility2.IsNetworkPath(Path)) {
+                        return QTUtility.ImageListGlobal.Images["folder"];
+                    }
                     return QTUtility.GetIcon(Path, false).ToBitmap();
                 }
             }

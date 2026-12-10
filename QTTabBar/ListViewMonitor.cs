@@ -74,6 +74,7 @@ namespace QTTabBarLib {
         }
 
         private bool ExplorerController_MessageCaptured(ref Message msg) {
+            if(fDisposed) return false;
             if(msg.Msg == WM.PARENTNOTIFY &&
                PInvoke.LoWord((int)msg.WParam) == WM.CREATE &&
                PInvoke.GetClassName(msg.LParam) == "ShellTabWindowClass") {
@@ -83,6 +84,7 @@ namespace QTTabBarLib {
         }
 
         private bool ContainerController_MessageCaptured(ref Message msg) {
+            if(fDisposed) return false;
             if(msg.Msg == WM.PARENTNOTIFY &&
                PInvoke.LoWord((int)msg.WParam) == WM.CREATE) {
                 string name = PInvoke.GetClassName(msg.LParam);
@@ -177,6 +179,7 @@ namespace QTTabBarLib {
         // the user switched back to (that path is the WINDOWPOSCHANGED trigger, which
         // passes fForceNew=false and keeps the reuse fast-path).
         private void RecaptureHandles(IntPtr hwndShellView, bool fForceNew = false) {
+            if(fDisposed) return;
             bool fIsSysListView = false;
             IntPtr hwndListView = WindowUtils.FindChildWindow(hwndShellView, hwnd => {
                 string name = PInvoke.GetClassName(hwnd);
@@ -234,6 +237,7 @@ namespace QTTabBarLib {
         }
 
         private void ListView_Destroyed(object sender, EventArgs args) {
+            if(fDisposed) return;
             liveViews.Remove((AbstractListView)sender);
             if(sender == CurrentListView) {
                 if(PreviousListView != null) {
@@ -255,17 +259,56 @@ namespace QTTabBarLib {
 
         public void Dispose() {
             if(fDisposed) return;
+            fDisposed = true;
+            // The window and its containers can outlive us (tab bar closed): stop watching them,
+            // or the next navigation builds views on the disposed ShellBrowser. The controllers
+            // themselves are retired, not dropped (see RetireController).
+            foreach(NativeWindowController controller in containerControllers) {
+                controller.MessageCaptured -= ContainerController_MessageCaptured;
+                RetireController(controller);
+            }
+            containerControllers.Clear();
+            if(explorerController != null) {
+                explorerController.MessageCaptured -= ExplorerController_MessageCaptured;
+                RetireController(explorerController);
+                explorerController = null;
+            }
+            ListViewChanged = null;
             foreach(AbstractListView view in liveViews) {
+                view.ListViewDestroyed -= ListView_Destroyed;
                 if(view != CurrentListView) view.Dispose();
             }
             liveViews.Clear();
             if(CurrentListView != null) {
+                CurrentListView.ListViewDestroyed -= ListView_Destroyed;
                 CurrentListView.Dispose();
                 CurrentListView = null;
             }
-            fDisposed = true;
         }
 
         #endregion
+
+        // Controllers whose owner is gone while their window lives on. WinForms holds a
+        // NativeWindow only through a weak handle, so an unreferenced controller gets finalized,
+        // and NativeWindow's finalizer really unsubclasses: WM_UIUNSUBCLASS releases every managed
+        // subclass it passes on that window (other instances' live ones too), and if that message
+        // times out the finalizer thread may leave DefWindowProc as the window proc. Kept here with
+        // no handlers, a controller is just a pass-through until its window is destroyed.
+        private static readonly List<NativeWindowController> retiredControllers = new List<NativeWindowController>();
+
+        internal static void RetireController(NativeWindowController controller) {
+            lock(retiredControllers) {
+                // Handle drops to zero at WM_NCDESTROY; finalizing such a controller does nothing.
+                retiredControllers.RemoveAll(c => !IsRetiredWindowAlive(c));
+                if(controller != null && IsRetiredWindowAlive(controller) && !retiredControllers.Contains(controller)) {
+                    retiredControllers.Add(controller);
+                }
+            }
+        }
+
+        private static bool IsRetiredWindowAlive(NativeWindowController controller) {
+            IntPtr hwnd = controller.Handle;
+            return hwnd != IntPtr.Zero && PInvoke.IsWindow(hwnd);
+        }
     }
 }

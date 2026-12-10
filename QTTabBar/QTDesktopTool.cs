@@ -121,6 +121,8 @@ namespace QTTabBarLib {
         private bool[] ExpandState = {false, false, false, false};
         private UniqueList<int> lstItemOrder = new UniqueList<int> {0, 1, 2, 3};
         private List<bool> lstRefreshRequired = new List<bool> { true, true, true, true };
+        // What the group and recent file sections were last built from (null: build again).
+        private string groupsShown, recentFilesShown;
 
         private bool fCancelClosing;
         private bool fNowMouseHovering;
@@ -357,7 +359,10 @@ namespace QTTabBarLib {
             if(BandObjectSite != null) {
                 QTUtility2.log("ReleaseComObject BandObjectSite");
                 Marshal.ReleaseComObject(BandObjectSite);
+                BandObjectSite = null;
             }
+            // SetSite(NULL) follows CloseDW when the toolbar is removed: set nothing up again.
+            if(pUnkSite == null) return 0;
             BandObjectSite = (IInputObjectSite)pUnkSite;
             // Test DPI compatibility, indiff
             PInvoke.SetProcessDPIAware();
@@ -397,8 +402,8 @@ namespace QTTabBarLib {
             // this seems not to be called on log off / shut down...
 
             if(iContextMenu2 != null) {
-                QTUtility2.log("ReleaseComObject iContextMenu2");
-                Marshal.ReleaseComObject(iContextMenu2);
+                // a managed ShellContextMenu, not an RCW: ReleaseComObject threw and skipped the cleanup below
+                iContextMenu2.Dispose();
                 iContextMenu2 = null;
             }
 
@@ -678,7 +683,8 @@ namespace QTTabBarLib {
             //const int WM_MBUTTONUP = 0x0208;
             const int WM_MOUSEWHEEL = 0x020A;
 
-            if(nCode >= 0) {
+            // the hooks are installed on another thread before slvDesktop is created
+            if(nCode >= 0 && slvDesktop != null) {
                 MSG msg = (MSG)Marshal.PtrToStructure(lParam, typeof(MSG));
                 switch(msg.message) {
                     case WM_MOUSEWHEEL:
@@ -768,11 +774,22 @@ namespace QTTabBarLib {
         private void ShowMenuFromDesktop(Point ptClient) {
             Point pt = ptClient;
             PInvoke.ClientToScreen(slvDesktop.Handle, ref pt);
-            // do the menu on Taskbar thread (or this instance's own thread without a toolbar).
-            this.Invoke(() => {
-                PInvoke.SetForegroundWindow(fHostedWithoutTaskbar ? foregroundHolder.Handle : hwndShellTray);
-                ShowMenu(pt);
-            });
+            // do the menu on Taskbar thread (or this instance's own thread without a toolbar),
+            // without making the desktop thread wait for the menu to be built.
+            try {
+                BeginInvoke(new MethodInvoker(() => {
+                    try {
+                        PInvoke.SetForegroundWindow(fHostedWithoutTaskbar ? foregroundHolder.Handle : hwndShellTray);
+                        ShowMenu(pt);
+                    }
+                    catch(Exception ex) {
+                        QTUtility2.MakeErrorLog(ex, "QTDesktopTool.ShowMenuFromDesktop");
+                    }
+                }));
+            }
+            catch(Exception ex) {
+                QTUtility2.MakeErrorLog(ex, "QTDesktopTool.ShowMenuFromDesktop");
+            }
         }
 
         private IntPtr CallbackGetMsgProc_ShellTrayWnd(int nCode, IntPtr wParam, IntPtr lParam) {
@@ -821,7 +838,7 @@ namespace QTTabBarLib {
         }
 
         private IntPtr CallbackKeyProc_Desktop(int nCode, IntPtr wParam, IntPtr lParam) {
-            if(nCode >= 0) {
+            if(nCode >= 0 && slvDesktop != null) {
                 if(((ulong)lParam & 0x80000000) == 0) {
                     // transition state == 0, key is pressed
                     if(HandleKEYDOWN_Desktop(wParam, (((ulong)lParam & 0x40000000) == 0x40000000)))
@@ -875,16 +892,16 @@ namespace QTTabBarLib {
 
 
             key |= QTUtility.FLAG_KEYENABLED;
-            if(key == Config.Keys.Shortcuts[(int)BindAction.CopyCurrentFolderPath]) {
+            if(key == Config.Keys.Shortcuts[(int)BindAction.CopySelectedPaths]) {
                 if(!fRepeat) DoFileTools(0);
             }
-            else if(key == Config.Keys.Shortcuts[(int)BindAction.CopyCurrentFolderName]) {
+            else if(key == Config.Keys.Shortcuts[(int)BindAction.CopySelectedNames]) {
                 if(!fRepeat) DoFileTools(1);
             }
-            else if(key == Config.Keys.Shortcuts[(int)BindAction.CopySelectedPaths]) {
+            else if(key == Config.Keys.Shortcuts[(int)BindAction.CopyCurrentFolderPath]) {
                 if(!fRepeat) DoFileTools(2);
             }
-            else if(key == Config.Keys.Shortcuts[(int)BindAction.CopySelectedNames]) {
+            else if(key == Config.Keys.Shortcuts[(int)BindAction.CopyCurrentFolderName]) {
                 if(!fRepeat) DoFileTools(3);
             } /* todo
             else if(key == Config.Keys.Shortcuts[(int)BindAction.ShowHashWindow]) {
@@ -893,9 +910,6 @@ namespace QTTabBarLib {
             else if(key == Config.Keys.Shortcuts[(int)BindAction.CopyFileHash]) {
                 if(!fRepeat) DoFileTools(6);
             } */
-            else if(key == Config.Keys.Shortcuts[(int)BindAction.CopyCurrentFolderName]) {
-                if(!fRepeat) DoFileTools(0);
-            }
             else if(key == Config.Keys.Shortcuts[(int)BindAction.ShowSDTSelected]) {
                 // Show SubDirTip for selected folder.
                 if(Config.Tips.ShowSubDirTips) {
@@ -975,14 +989,30 @@ namespace QTTabBarLib {
                 if(Config.Desktop.EnableAppShortcuts) {
                     // Check for app hotkeys
                     foreach(UserApp app in AppsManager.UserApps.Where(a => a.ShortcutKey == (Keys)key)) {
-                        AppsManager.Execute(app, ShellBrowser);
+                        if(!fRepeat) AppsManager.Execute(app, ShellBrowser);
                         return true;
                     }
                 }
 
                 // Check for group hotkey
                 foreach(Group g in GroupsManager.Groups.Where(g => g.ShortcutKey == (Keys)key)) {
-                    // todo: OpenGroup(g.Name, false);
+                    if(!fRepeat) {
+                        // on the menu thread, as a click on the group in the menu; not inside this hook
+                        string name = g.Name;
+                        try {
+                            BeginInvoke(new MethodInvoker(() => {
+                                try {
+                                    OpenGroup(name, false);
+                                }
+                                catch(Exception ex) {
+                                    QTUtility2.MakeErrorLog(ex, "QTDesktopTool group hotkey");
+                                }
+                            }));
+                        }
+                        catch(Exception ex) {
+                            QTUtility2.MakeErrorLog(ex, "QTDesktopTool group hotkey");
+                        }
+                    }
                     return true;
                 }
             }
@@ -1033,23 +1063,27 @@ namespace QTTabBarLib {
             // Hm...
             List<byte[]> lstIDLs = new List<byte[]>();
             List<string> lstFiles = new List<string>();
+            bool fHasFile = false;
 
             foreach(IDLWrapper idlOrig in ShellBrowser.GetItems(true)) {
                 using(IDLWrapper idlLink = idlOrig.ResolveTargetIfLink()) {
                     IDLWrapper idlw = idlLink ?? idlOrig;
                     if(!idlw.Available || !idlw.IsReadyIfDrive || idlw.IsLinkToDeadFolder) continue;
-                    if(idlw.IsFolder) {
+                    // A .zip or .cab is a folder to the shell but opens with its own program (see QTTabBarClass.HandleItemActivate).
+                    if(idlw.IsFolder && !idlw.IsFileSystemFile) {
                         lstIDLs.Add(idlw.IDL);
                     }
-                    if(fEnqExec) {
-                        if(idlw.HasPath) {
+                    else {
+                        fHasFile = true;
+                        if(fEnqExec && idlw.HasPath) {
                             lstFiles.Add(idlw.Path);
                         }
                     }
                 }
             }
 
-            if(lstIDLs.Count == 0) {
+            // Files, or folders mixed with files: let Explorer open them all.
+            if(lstIDLs.Count == 0 || fHasFile) {
                 if(fEnqExec && lstFiles.Count > 0) {
                     foreach(string path in lstFiles) {
                         RecentFiles.Add(path);
@@ -1155,10 +1189,10 @@ namespace QTTabBarLib {
 
         private void ReadSetting() {
             lstItemOrder.Clear();
-            lstItemOrder.Add(QTUtility.ValidateMinMax(Config.Desktop.FirstItem, 0, ITEMTYPE_COUNT));
-            lstItemOrder.Add(QTUtility.ValidateMinMax(Config.Desktop.SecondItem, 0, ITEMTYPE_COUNT));
-            lstItemOrder.Add(QTUtility.ValidateMinMax(Config.Desktop.ThirdItem, 0, ITEMTYPE_COUNT));
-            lstItemOrder.Add(QTUtility.ValidateMinMax(Config.Desktop.FourthItem, 0, ITEMTYPE_COUNT));
+            lstItemOrder.Add(QTUtility.ValidateMinMax(Config.Desktop.FirstItem, 0, ITEMTYPE_COUNT - 1));
+            lstItemOrder.Add(QTUtility.ValidateMinMax(Config.Desktop.SecondItem, 0, ITEMTYPE_COUNT - 1));
+            lstItemOrder.Add(QTUtility.ValidateMinMax(Config.Desktop.ThirdItem, 0, ITEMTYPE_COUNT - 1));
+            lstItemOrder.Add(QTUtility.ValidateMinMax(Config.Desktop.FourthItem, 0, ITEMTYPE_COUNT - 1));
             for(int i = 0; i < ITEMTYPE_COUNT; i++) {
                 if(!lstItemOrder.Contains(i)) {
                     lstItemOrder.Add(i);
@@ -1682,9 +1716,13 @@ namespace QTTabBarLib {
         private bool[] BuildMenuItems() {
             List<bool> lst = new List<bool> {false, false, false, false};
 
-            // group
-            if(lstRefreshRequired[ITEMINDEX_GROUP]) {
+            // group: rebuilt when the groups changed. They also change outside Options (Create new
+            // group, plugins, other processes), and nothing marks that here. Not on every open:
+            // the folder checks would block this thread (the taskbar's on Windows 10) each time.
+            string groupsNow = GetGroupsSnapshot();
+            if(lstRefreshRequired[ITEMINDEX_GROUP] || groupsNow == null || groupsNow != groupsShown) {
                 lstRefreshRequired[ITEMINDEX_GROUP] = false;
+                groupsShown = null;     // until built
 
                 // clear items
                 foreach(ToolStripItem tsi in lstGroupItems) {
@@ -1703,6 +1741,7 @@ namespace QTTabBarLib {
                     contextMenu.Items.Remove(tmiLabel_Group);
                     contextMenu.Items.Remove(tmiGroup);
                 }
+                groupsShown = groupsNow;
             }
 
             // recent tab
@@ -1753,12 +1792,19 @@ namespace QTTabBarLib {
                 }
             }
 
-            // recent file
-            if(lstRefreshRequired[ITEMINDEX_RECENTFILE]) {
+            // recent file: rebuilt when the list changed. RecentFiles.Add (here and in every tab
+            // bar) marks nothing here. Not on every open: File.Exists would block this thread each
+            // time, and the entries of a drive that is out for the moment would be dropped.
+            if(lstRefreshRequired[ITEMINDEX_RECENTFILE] || recentFilesShown == null
+                    || GetRecentFilesSnapshot() != recentFilesShown) {
                 lstRefreshRequired[ITEMINDEX_RECENTFILE] = false;
+                recentFilesShown = null;    // until built
 
                 // clear items
                 foreach(ToolStripItem item in lstRecentFileItems) {
+                    // a category's submenu is assigned, not auto-generated, so Dispose leaves it
+                    ToolStripDropDownItem ddi = item as ToolStripDropDownItem;
+                    if(ddi != null && ddi.HasDropDown) ddi.DropDown.Dispose();
                     item.Dispose();
                 }
                 lstRecentFileItems.Clear();
@@ -1766,15 +1812,63 @@ namespace QTTabBarLib {
                 if(Config.Desktop.IncludeRecentFile) {
                     lst[ITEMINDEX_RECENTFILE] = true;
 
-                    lstRecentFileItems = MenuUtility.CreateRecentFilesItems(dropDowns_ItemClicked, dropDowns_ItemRightClicked);
+                    lstRecentFileItems = MenuUtility.CreateRecentFilesItems(dropDowns_ItemClicked, dropDowns_ItemRightClicked, Handle);
                 }
                 else {
                     contextMenu.Items.Remove(tmiLabel_RecentFile);
                     contextMenu.Items.Remove(tmiRecentFile);
                 }
+                recentFilesShown = GetRecentFilesSnapshot();    // after the build, which drops missing files
             }
 
             return lst.ToArray();
+        }
+
+        // What CreateGroupItems builds from: each group's name, startup flag and first folder, and
+        // the type of that folder's drive, so that a drive plugged in or out shows or hides its
+        // groups. GetDriveType does not touch the media. Null if the groups changed meanwhile.
+        private static string GetGroupsSnapshot() {
+            try {
+                System.Text.StringBuilder sb = new System.Text.StringBuilder();
+                foreach(Group g in GroupsManager.Groups) {
+                    sb.Append(g.Name).Append('\n').Append(g.Startup ? '1' : '0');
+                    if(g.Paths.Count > 0) {
+                        string path = g.Paths[0] ?? "";
+                        sb.Append(path).Append('\n');
+                        if(path.Length > 1 && path[1] == ':') {
+                            try {
+                                sb.Append((int)new DriveInfo(path.Substring(0, 1)).DriveType);
+                            }
+                            catch(ArgumentException) {
+                            }
+                        }
+                    }
+                    sb.Append('\0');
+                }
+                return sb.ToString();
+            }
+            catch(Exception) {
+                return null;
+            }
+        }
+
+        // What CreateRecentFilesItems builds from: the categories and the recent files.
+        // Null if the list changed meanwhile (another thread's RecentFiles.Add).
+        private static string GetRecentFilesSnapshot() {
+            try {
+                System.Text.StringBuilder sb = new System.Text.StringBuilder();
+                foreach(string line in RecentFiles.Lines) {
+                    sb.Append(line).Append('\n');
+                }
+                sb.Append('\0');
+                foreach(string path in StaticReg.ExecutedPathsList.ToArray()) {
+                    sb.Append(path).Append('\n');
+                }
+                return sb.ToString();
+            }
+            catch(Exception) {
+                return null;
+            }
         }
 
         private void ShowMenu(Point popUpPoint) {
@@ -1841,6 +1935,7 @@ namespace QTTabBarLib {
         private void AddMenuItems_Group() {
             if(ExpandState[ITEMINDEX_GROUP]) {
                 // Opened
+                contextMenu.Items.Remove(tmiGroup);     // ReloadSettings may have reset ExpandState
                 int index = GetInsertionIndex(ITEMINDEX_GROUP);
                 contextMenu.InsertItem(index, tmiLabel_Group, MENUKEY_LABEL_GROUP);
                 foreach(ToolStripItem item in lstGroupItems) {
@@ -1849,6 +1944,7 @@ namespace QTTabBarLib {
             }
             else {
                 // Closed
+                contextMenu.Items.Remove(tmiLabel_Group);
                 ddmrGroups.AddItemsRange(lstGroupItems.ToArray(), MENUKEY_ITEM_GROUP);
                 contextMenu.InsertItem(GetInsertionIndex(ITEMINDEX_GROUP), tmiGroup, MENUKEY_SUBMENUS);
             }
@@ -1856,6 +1952,7 @@ namespace QTTabBarLib {
 
         private void AddMenuItems_RecentTab() {
             if(ExpandState[ITEMINDEX_RECENTTAB]) {
+                contextMenu.Items.Remove(tmiHistory);
                 int index = GetInsertionIndex(ITEMINDEX_RECENTTAB);
                 contextMenu.InsertItem(index, tmiLabel_History, MENUKEY_LABEL_HISTORY);
                 foreach(ToolStripItem item in lstUndoClosedItems) {
@@ -1863,6 +1960,7 @@ namespace QTTabBarLib {
                 }
             }
             else {
+                contextMenu.Items.Remove(tmiLabel_History);
                 ddmrHistory.AddItemsRange(lstUndoClosedItems.ToArray(), MENUKEY_ITEM_HISTORY);
                 contextMenu.InsertItem(GetInsertionIndex(ITEMINDEX_RECENTTAB), tmiHistory, MENUKEY_SUBMENUS);
             }
@@ -1870,6 +1968,7 @@ namespace QTTabBarLib {
 
         private void AddMenuItems_AppLauncher() {
             if(ExpandState[ITEMINDEX_APPLAUNCHER]) {
+                contextMenu.Items.Remove(tmiUserApp);
                 int index = GetInsertionIndex(ITEMINDEX_APPLAUNCHER);
                 contextMenu.InsertItem(index, tmiLabel_UserApp, MENUKEY_LABEL_USERAPP);
                 foreach(ToolStripItem item in lstUserAppItems) {
@@ -1877,6 +1976,7 @@ namespace QTTabBarLib {
                 }
             }
             else {
+                contextMenu.Items.Remove(tmiLabel_UserApp);
                 ddmrUserapps.AddItemsRange(lstUserAppItems.ToArray(), MENUKEY_ITEM_USERAPP);
                 contextMenu.InsertItem(GetInsertionIndex(ITEMINDEX_APPLAUNCHER), tmiUserApp, MENUKEY_SUBMENUS);
             }
@@ -1884,6 +1984,7 @@ namespace QTTabBarLib {
 
         private void AddMenuItems_RecentFile() {
             if(ExpandState[ITEMINDEX_RECENTFILE]) {
+                contextMenu.Items.Remove(tmiRecentFile);
                 int index = GetInsertionIndex(ITEMINDEX_RECENTFILE);
                 contextMenu.InsertItem(index, tmiLabel_RecentFile, MENUKEY_LABEL_RECENT);
                 foreach(ToolStripItem item in lstRecentFileItems) {
@@ -1891,6 +1992,7 @@ namespace QTTabBarLib {
                 }
             }
             else {
+                contextMenu.Items.Remove(tmiLabel_RecentFile);
                 ddmrRecentFile.AddItemsRange(lstRecentFileItems.ToArray(), MENUKEY_ITEM_RECENT);
                 contextMenu.InsertItem(GetInsertionIndex(ITEMINDEX_RECENTFILE), tmiRecentFile,
                         MENUKEY_SUBMENUS);
@@ -2004,6 +2106,7 @@ namespace QTTabBarLib {
 
 
             contextMenu.ResumeLayout();
+            SaveSetting();
 
         }
 
@@ -2072,6 +2175,7 @@ namespace QTTabBarLib {
             }
 
             contextMenu.ResumeLayout();
+            SaveSetting();
 
         }
 
@@ -2098,7 +2202,10 @@ namespace QTTabBarLib {
 
 
         private void OpenGroup(string group) {
-            bool fForceNewWindow = (ModifierKeys == Keys.Control);
+            OpenGroup(group, ModifierKeys == Keys.Control);
+        }
+
+        private void OpenGroup(string group, bool fForceNewWindow) {
             if(!fForceNewWindow && Config.Window.CaptureNewWindows && InstanceManager.GetTotalInstanceCount() > 0) {
                 QTUtility2.log("BeginInvokeMain OpenGroup");
                 InstanceManager.BeginInvokeMain(tabbar => tabbar.OpenGroup(@group, false));

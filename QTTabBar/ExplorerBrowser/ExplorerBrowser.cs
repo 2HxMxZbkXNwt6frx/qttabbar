@@ -54,7 +54,16 @@ namespace QTTabBarLib.ExplorerBrowser.WindowsForms
             Guid riid = new Guid("000214E3-0000-0000-C000-000000000046");
             IntPtr ppv = IntPtr.Zero;
             this.explorerBrowserControl.GetCurrentView(ref riid, out ppv);
-            IShellView objectForIunknown = (IShellView)Marshal.GetObjectForIUnknown(ppv);
+            IShellView objectForIunknown;
+            try
+            {
+                objectForIunknown = (IShellView)Marshal.GetObjectForIUnknown(ppv);
+            }
+            finally
+            {
+                // GetCurrentView returns an AddRef'd pointer; the RCW holds its own reference.
+                if (ppv != IntPtr.Zero) { Marshal.Release(ppv); }
+            }
             try
             {
                 int num = (int)objectForIunknown.Refresh();
@@ -70,7 +79,15 @@ namespace QTTabBarLib.ExplorerBrowser.WindowsForms
             Guid riid = new Guid("000214E3-0000-0000-C000-000000000046");
             IntPtr ppv = IntPtr.Zero;
             this.explorerBrowserControl.GetCurrentView(ref riid, out ppv);
-            IShellView objectForIunknown = (IShellView)Marshal.GetObjectForIUnknown(ppv);
+            IShellView objectForIunknown;
+            try
+            {
+                objectForIunknown = (IShellView)Marshal.GetObjectForIUnknown(ppv);
+            }
+            finally
+            {
+                if (ppv != IntPtr.Zero) { Marshal.Release(ppv); }
+            }
             try
             {
                 int num = (int)objectForIunknown.UIActivate(2U);
@@ -559,7 +576,16 @@ namespace QTTabBarLib.ExplorerBrowser.WindowsForms
                         throw new CommonControlException(LocalizedMessages.ExplorerBrowserFailedToGetView, hr);
                 }
 
-                return (IFolderView2)Marshal.GetObjectForIUnknown(view);
+                if (view == IntPtr.Zero) { return null; }
+                try
+                {
+                    return (IFolderView2)Marshal.GetObjectForIUnknown(view);
+                }
+                finally
+                {
+                    // GetCurrentView returns an AddRef'd pointer; the RCW holds its own reference.
+                    Marshal.Release(view);
+                }
             }
             return null;
         }
@@ -717,9 +743,16 @@ namespace QTTabBarLib.ExplorerBrowser.WindowsForms
                 ExplorerBrowserNativeMethods.IUnknown_SetSite(explorerBrowserControl, this);
 
                 // hooks up IExplorerBrowserEvents event notification
-                explorerBrowserControl.Advise(
-                    Marshal.GetComInterfaceForObject(this, typeof(IExplorerBrowserEvents)),
-                    out eventsCookie);
+                IntPtr eventsSink = Marshal.GetComInterfaceForObject(this, typeof(IExplorerBrowserEvents));
+                try
+                {
+                    explorerBrowserControl.Advise(eventsSink, out eventsCookie);
+                }
+                finally
+                {
+                    // Advise holds its own reference; drop the one GetComInterfaceForObject added
+                    Marshal.Release(eventsSink);
+                }
 
                 // sets up ExplorerBrowser view connection point events
                 viewEvents = new ExplorerBrowserViewEvents(this);
@@ -776,6 +809,7 @@ namespace QTTabBarLib.ExplorerBrowser.WindowsForms
                 explorerBrowserControl = null;
             }
 
+            Application.RemoveMessageFilter(this);
             base.OnHandleDestroyed(e);
         }
 

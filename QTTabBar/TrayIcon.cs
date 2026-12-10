@@ -47,6 +47,7 @@ namespace QTTabBarLib
         private Dictionary<IntPtr, Instance> dicNotifyIcon = new Dictionary<IntPtr, Instance>();
         private Icon icoNotify;
         private NotifyIcon notifyIcon;
+        private bool notifyIconStarted, notifyIconReady; // guarded by lock (dicNotifyIcon)
 
         private void notifyIcon_MouseDoubleClick(object sender, MouseEventArgs e)
         {
@@ -106,7 +107,16 @@ namespace QTTabBarLib
 
         private void CreateNotifyIcon()
         {
-            if (notifyIcon != null) return;
+            lock (dicNotifyIcon)
+            {
+                // Monitor.Wait releases the lock, so a second caller must not start a second thread.
+                if (notifyIconStarted)
+                {
+                    while (!notifyIconReady) Monitor.Wait(dicNotifyIcon);
+                    return;
+                }
+                notifyIconStarted = true;
+            }
             var thread = new Thread(() =>
             {
                 // We need to make a new thread because we have to guarantee
@@ -114,7 +124,6 @@ namespace QTTabBarLib
                 // InstanceManager could call us from many different threads.
                 lock (dicNotifyIcon)
                 {
-                    if (notifyIcon != null) return; // double check to prevent race conditions
                     icoNotify = QTUtility.GetIcon(string.Empty, false);
                     contextMenuNotifyIcon = new ContextMenuStripEx(null, false);
                     contextMenuNotifyIcon.ImageList = QTUtility.ImageListGlobal;
@@ -127,7 +136,8 @@ namespace QTTabBarLib
                         Visible = false
                     };
                     notifyIcon.MouseDoubleClick += notifyIcon_MouseDoubleClick;
-                    Monitor.Pulse(dicNotifyIcon);
+                    notifyIconReady = true;
+                    Monitor.PulseAll(dicNotifyIcon); // wake every waiting caller
                 }
 
                 Application.Run();
@@ -135,7 +145,7 @@ namespace QTTabBarLib
             lock (dicNotifyIcon)
             {
                 thread.Start();
-                Monitor.Wait(dicNotifyIcon);
+                while (!notifyIconReady) Monitor.Wait(dicNotifyIcon);
             }
         }
 

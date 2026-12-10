@@ -338,13 +338,17 @@ namespace QTTabBarLib {
 
         public override void Dispose(bool fDisposing) {
             if(fDisposed) return;
+            IntPtr hwndListView = ListViewController != null ? ListViewController.Handle : IntPtr.Zero;
             // Never call NativeWindow.ReleaseHandle().  EVER!!!
+            // The windows can outlive us; keep the controllers referenced (see RetireController).
             if(ListViewController != null) {
                 ListViewController.MessageCaptured -= ListViewController_MessageCaptured;
+                ListViewMonitor.RetireController(ListViewController);
                 ListViewController = null;
             }
             if(ShellViewController != null) {
                 ShellViewController.MessageCaptured -= ShellViewController_MessageCaptured;
+                ListViewMonitor.RetireController(ShellViewController);
                 ShellViewController = null;
             }
             if(timer_HoverSubDirTipMenu != null) {
@@ -360,10 +364,21 @@ namespace QTTabBarLib {
                 thumbnailTooltip = null;
             }
             if(subDirTip != null) {
+                // ShowSubDirTip registered the tip with our passthrough; OLE would keep it alive.
+                if(subDirTip.IsHandleCreated) {
+                    PInvoke.RevokeDragDrop(subDirTip.Handle);
+                }
                 subDirTip.Dispose();
                 subDirTip = null;
             }
             if(dropTargetPassthrough != null) {
+                // The list view can outlive us (tab bar closed, window still open). Give it back
+                // Explorer's own drop target, or OLE keeps calling a passthrough with nothing behind
+                // it. Our handler is already unsubscribed, so the hook lets this registration through.
+                if(hwndListView != IntPtr.Zero && PInvoke.IsWindow(hwndListView) &&
+                        PInvoke.GetProp(hwndListView, "OleDropTargetInterface") == dropTargetPassthrough.Pointer) {
+                    dropTargetPassthrough.RestoreTo(hwndListView);
+                }
                 dropTargetPassthrough.Dispose();
                 dropTargetPassthrough = null;
             }
@@ -1110,12 +1125,15 @@ namespace QTTabBarLib {
                 string str;
                 if(ShellBrowser.TryGetSelection(out addressArray, out str, false) && ((addressArray.Length == 1) && !string.IsNullOrEmpty(addressArray[0].Path))) {
                     string path = addressArray[0].Path;
+                    if(QTUtility.IsNetPath(path)) {
+                        return;
+                    }
                     if(!path.StartsWith("::") && !Directory.Exists(path)) {
                         if(!Path.GetExtension(path).PathEquals(".lnk")) {
                             return;
                         }
                         path = ShellMethods.GetLinkTargetPath(path);
-                        if (string.IsNullOrEmpty(path) || !Directory.Exists(path) || QTUtility.IsNetPath(path)) // add by indiff
+                        if (string.IsNullOrEmpty(path) || QTUtility.IsNetPath(path) || !Directory.Exists(path)) // add by indiff
                         {
                             return;
                         }
@@ -1356,6 +1374,14 @@ namespace QTTabBarLib {
 
 
 
+
+            public void RestoreTo(IntPtr hwnd) {
+                if(passthrough == IntPtr.Zero) return;
+                using(DTWrapper wrapper = new DTWrapper(passthrough)) {
+                    PInvoke.RevokeDragDrop(hwnd);
+                    PInvoke.RegisterDragDrop(hwnd, wrapper.DropTarget);
+                }
+            }
 
             public void Dispose() {
                 if(passthrough != IntPtr.Zero) {

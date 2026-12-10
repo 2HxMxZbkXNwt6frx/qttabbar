@@ -49,6 +49,12 @@ namespace QTTabBarLib {
         private const int SIIGBF_ICONONLY = 0x4;
         private static readonly Guid IID_IShellItemImageFactory = new Guid("bcc18b79-ba16-442f-80c4-8a59c30c463b");
 
+        // UNC paths and mapped network drives (no I/O). Bars don't resolve these while they are built:
+        // an unreachable server holds the window's UI thread until the network timeout.
+        internal static bool IsRemote(string path) {
+            return !string.IsNullOrEmpty(path) && QTUtility2.IsNetworkPath(Environment.ExpandEnvironmentVariables(path));
+        }
+
         // The shell icon of a file system path or parsing name (::{CLSID}...) at the given size;
         // null when it can't be resolved.
         public static Bitmap ForPath(string path, int size) {

@@ -309,7 +309,6 @@ namespace QTTabBarLib
 
             contextMenuTab = new ContextMenuStripEx(components, false);
             contextMenuSys = new ContextMenuStripEx(components, false);
-            tabControl1.SuspendLayout();
             contextMenuSys.SuspendLayout();
             contextMenuTab.SuspendLayout();
             SuspendLayout();
@@ -323,6 +322,7 @@ namespace QTTabBarLib
             this.controlContainer.ResumeLayout(false);
             this.tabControl1.ResumeLayout(false);
             this.ResumeLayout(false);
+            tabControl1.SetRedraw(true);
         }
 
         public Padding ControlContainerPadding
@@ -1418,6 +1418,13 @@ namespace QTTabBarLib
                                  select item2.CurrentPath).ToArray();
                 MessageBox.Show(String.Join(",", list));
  */
+                // Controls.Clear() only parks the browser's window; Dispose destroys it so
+                // ExplorerBrowser.OnHandleDestroyed unadvises and destroys the native browser.
+                if (explorerBrowser != null)
+                {
+                    try { explorerBrowser.Dispose(); }
+                    catch (Exception ex) { QTUtility2.MakeErrorLog(ex, "explorerBrowser dispose"); }
+                }
                 this.viewContainer.Controls.Clear();
                 foreach (QTabItem tab in this.tabControl1.TabPages)
                     tab.OnClose();
@@ -1691,18 +1698,24 @@ namespace QTTabBarLib
             {
                 if (isFirst)
                 {
-                    // explorerBrowser.Navigate((ShellObject)KnownFolders.Computer);
-                    explorerBrowser.Navigate(CurrentTab.CurrentPath);
                     isFirst = false;
+                    try
+                    {
+                        explorerBrowser.Navigate(CurrentTab.CurrentPath);
+                    }
+                    catch (Exception ex)
+                    {
+                        QTUtility2.MakeErrorLog(ex, "QTSecondViewBar Activate Navigate");
+                        explorerBrowser.Navigate((ShellObject)KnownFolders.Computer);
+                    }
                 }
-                if (explorerBrowser != null)
+                // The native browser does not exist yet at SetSite time.
+                if (explorerBrowser != null && explorerBrowser.explorerBrowserControl != null)
                     explorerBrowser.UIActivate();
             }
             catch (Exception ex)
             {
-                //MessageBox.Show(ex.Message);
-                // explorerBrowser.Navigate((ShellObject)KnownFolders.Computer);
-                explorerBrowser.Navigate(CurrentTab.CurrentPath);
+                QTUtility2.MakeErrorLog(ex, "QTSecondViewBar Activate");
             }
         }
 
@@ -2200,8 +2213,9 @@ System.NullReferenceException: Object reference not set to an instance of an obj
             clipPath = clipPath.Trim().Trim(new char[] { ' ', '"' });
             string[] pathArr = { "a:\\", "b:\\", "c:\\", "d:\\", "e:\\", "f:\\", "g:\\", "h:\\", "i:\\" };
             bool blockSelecting = false, fForceNew = true;
+            int probed = QTUtility2.ProbeClipboardPath(clipPath);
             // If the clipboard contains a file path that exists, open its parent (or root) directory
-            if (File.Exists(clipPath))
+            if (probed == 1)
             {
                 try
                 {
@@ -2227,7 +2241,7 @@ System.NullReferenceException: Object reference not set to an instance of an obj
                     // openDefault();
                 }
             }
-            else if (Directory.Exists(clipPath)) // If the clipboard is directly a directory, open it as a tab
+            else if (probed == 2) // If the clipboard is directly a directory, open it as a tab
             {
                 try
                 {

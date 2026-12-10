@@ -254,9 +254,12 @@ namespace QTTabBarLib {
                     SetTextboxText(text);
                 }
 
-                Icon icon = QTUtility.GetIcon(wrapper.PIDL);
-                imgIcon.Source =
-                    (ImageSource)new OptionsDialog.BitmapToImageSourceConverter().Convert(icon.ToBitmap(), null, null, null);
+                // GetIcon returns a new Icon each time (icoEmpty too); free it and the copy now.
+                using(Icon icon = QTUtility.GetIcon(wrapper.PIDL))
+                using(System.Drawing.Bitmap bmp = icon.ToBitmap()) {
+                    imgIcon.Source =
+                        (ImageSource)new OptionsDialog.BitmapToImageSourceConverter().Convert(bmp, null, null, null);
+                }
             }
         }
 

@@ -129,6 +129,7 @@ namespace QTTabBarLib {
                 pIDL = ShellMethods.CreateIDL(idl);
                 if(fValidate && (ShellMethods.GetAttributes(pIDL, true) != 0)) {
                     this.idl = null;
+                    PInvoke.CoTaskMemFree(pIDL);
                     pIDL = IntPtr.Zero;
                 }
             }
@@ -623,6 +624,11 @@ namespace QTTabBarLib {
                 try {
                     if(!IsLink || IsLinkedFolderPath) {
                         return false;
+                    }
+                    // A Quick access / Home pin whose folder is gone (removed drive, deleted folder): its path
+                    // is neither a folder nor a .lnk file, so reading it as a link can only fail, twice.
+                    if(System.IO.Path.IsPathRooted(Path) && !Path.StartsWith("::") && !FileExists(Path)) {
+                        return true;
                     }
                     string linkTargetPath = ShellMethods.GetLinkTargetPath(Path);
                     if(FileExists(linkTargetPath)) {

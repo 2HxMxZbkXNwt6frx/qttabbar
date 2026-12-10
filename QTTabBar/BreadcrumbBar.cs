@@ -45,6 +45,13 @@ namespace QTTabBarLib {
             ParentController.MessageCaptured += ParentController_MessageCaptured;
         }
 
+        // The tab bar can close while the window stays open: unhook from both windows.
+        public void Dispose() {
+            ItemClicked = null;
+            BreadcrumbController.ReleaseHandle();
+            ParentController.ReleaseHandle();
+        }
+
         private int ButtonCount() {
             return (int)PInvoke.SendMessage(BreadcrumbController.Handle, TB_BUTTONCOUNT, IntPtr.Zero, IntPtr.Zero);
         }

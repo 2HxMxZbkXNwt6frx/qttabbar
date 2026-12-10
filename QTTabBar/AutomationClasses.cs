@@ -54,10 +54,15 @@ namespace QTTabBarLib {
         }
 
         public static T DoQuery<T>(Query<T> query) {
+            return DoQuery(query, default(T));
+        }
+
+        // failValue is returned when the query cannot run or throws.
+        public static T DoQuery<T>(Query<T> query, T failValue) {
             try {
                 // 空值引用判断，这里返回一个默认值
                 if (null == automationDispatch) {
-                    return default(T);
+                    return failValue;
                 }
 
                 return (T)automationDispatch.Invoke(new Func<T>(() => {
@@ -68,14 +73,14 @@ namespace QTTabBarLib {
                     }
                     catch(Exception exception) {
                         QTUtility2.MakeErrorLog(exception, "Automation Thread");
-                        return default(T);
+                        return failValue;
                     }
                 }), DispatcherPriority.Normal);                
             }
             catch (Exception exception)
             {
                 QTUtility2.MakeErrorLog(exception, "DoQuery");
-                return default(T);
+                return failValue;
             }
         }
     }

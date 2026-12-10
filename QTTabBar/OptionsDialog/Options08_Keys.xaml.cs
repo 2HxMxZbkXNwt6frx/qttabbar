@@ -26,6 +26,9 @@ using Keys = System.Windows.Forms.Keys;
 namespace QTTabBarLib {
     internal partial class Options08_Keys : OptionsDialogTab, IHotkeyContainer {
         private List<HotkeyEntry> HotkeyEntries;
+        // Kept keys of installed plugins that are not listed (disabled or not loaded). Not shown,
+        // but returned by GetHotkeyEntries so that a group, app or action cannot silently reuse them.
+        private List<HotkeyEntry> KeptPluginEntries = new List<HotkeyEntry>();
         public event NewHotkeyRequestedHandler NewHotkeyRequested;
 
         public Options08_Keys() {
@@ -36,6 +39,7 @@ namespace QTTabBarLib {
             try {
                 int[] keys = WorkingConfig.keys.Shortcuts;
                 HotkeyEntries = new List<HotkeyEntry>();
+                KeptPluginEntries = new List<HotkeyEntry>();
 				// (int)BindAction.KEYBOARD_ACTION_COUNT keys.Length
                 for(int i = 0; i < (int)BindAction.KEYBOARD_ACTION_COUNT; ++i) {
                     HotkeyEntries.Add(new HotkeyEntry(keys, i));
@@ -67,14 +71,36 @@ namespace QTTabBarLib {
                    
                     }
                     if(actions == null) continue;
-                    if(WorkingConfig.keys.PluginShortcuts.TryGetValue(info.PluginID, out keys)) {
-                        Array.Resize(ref keys, actions.Length);
-                        PluginShortcuts[info.PluginID] = keys;
+                    // Separate variable: a failed TryGetValue would null out keys.
+                    int[] pkeys;
+                    if(WorkingConfig.keys.PluginShortcuts.TryGetValue(info.PluginID, out pkeys)) {
+                        Array.Resize(ref pkeys, actions.Length);
                     }
                     else {
-                        PluginShortcuts[info.PluginID] = new int[actions.Length];
+                        pkeys = new int[actions.Length];
                     }
-                    HotkeyEntries.AddRange(actions.Select((act, i) => new HotkeyEntry(keys, i, act, p.PluginInformation.Name)));
+                    PluginShortcuts[info.PluginID] = pkeys;
+                    HotkeyEntries.AddRange(actions.Select((act, i) => new HotkeyEntry(pkeys, i, act, p.PluginInformation.Name)));
+                }
+                // Keep the saved hotkeys of installed plugins that are disabled or not loaded now.
+                // They are not listed, but GetHotkeyEntries returns them for the conflict check.
+                string disabledText = "(Disabled)";
+                string[] pluginTexts;
+                if(QTUtility.TextResourcesDic != null
+                        && QTUtility.TextResourcesDic.TryGetValue("Options_Page12_Plugins", out pluginTexts)
+                        && pluginTexts != null && pluginTexts.Length > 2) {
+                    disabledText = pluginTexts[2];
+                }
+                foreach(var pair in WorkingConfig.keys.PluginShortcuts) {
+                    if(pair.Value == null || PluginShortcuts.ContainsKey(pair.Key)) continue;
+                    PluginInformation keptInfo = PluginManager.PluginInformations.FirstOrDefault(pi => pi.PluginID == pair.Key);
+                    if(keptInfo == null) continue;
+                    int[] keptKeys = pair.Value;
+                    PluginShortcuts[pair.Key] = keptKeys;
+                    string keptName = keptInfo.Enabled ? keptInfo.Name : keptInfo.Name + " " + disabledText;
+                    for(int i = 0; i < keptKeys.Length; ++i) {
+                        KeptPluginEntries.Add(new HotkeyEntry(keptKeys, i, keptName, keptName));
+                    }
                 }
                 WorkingConfig.keys.PluginShortcuts = PluginShortcuts;
 
@@ -100,7 +126,8 @@ namespace QTTabBarLib {
         }
 
         public IEnumerable<IHotkeyEntry> GetHotkeyEntries() {
-            return HotkeyEntries.Cast<IHotkeyEntry>();
+            // Include the hidden kept keys: assigning one elsewhere asks first, then clears it here.
+            return HotkeyEntries.Concat(KeptPluginEntries).Cast<IHotkeyEntry>();
         }
 
         private void lvwHotkeys_PreviewKeyDown(object sender, KeyEventArgs e) {

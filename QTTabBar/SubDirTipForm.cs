@@ -66,8 +66,6 @@ namespace QTTabBarLib {
         public event ItemRightClickedEventHandler MenuItemRightClicked;
         public event EventHandler MultipleMenuItemsClicked;
         public event ItemRightClickedEventHandler MultipleMenuItemsRightClicked;
-        // 判断是否中键过？
-        private bool fMiddleButton = false;
 
         public SubDirTipForm(IntPtr hwndMessageReflect, bool fEnableShiftKeyOnDDMR, AbstractListView lvw) {
             listView = lvw;
@@ -197,6 +195,47 @@ namespace QTTabBarLib {
             return item;
         }
 
+        // Folder item for a shortcut to a network folder, built without touching the network.
+        // The caller sets Path, TargetPath and the icon, as it does for CreateDirectoryItem.
+        private QMenuItem CreateNetworkLinkItem(string title) {
+            QMenuItem item = new QMenuItem(title, MenuTarget.Folder, MenuGenre.SubDirTip);
+            item.Exists = true;
+            item.QueryVirtualMenu += directoryItem_QueryVirtualMenu;
+            return item;
+        }
+
+        // Whether the target was a folder, from the attributes the .lnk recorded when it was created
+        // (IShellLinkW.GetPath with a WIN32_FIND_DATAW buffer). The target itself is not accessed.
+        private static bool LinkTargetIsDirectory(string lnkPath) {
+            const int FILE_ATTRIBUTE_DIRECTORY = 0x10;
+            const int SIZEOF_WIN32_FIND_DATAW = 592;
+            _ShellLinkObject o = null;
+            IntPtr pfd = IntPtr.Zero;
+            try {
+                o = new _ShellLinkObject();
+                ((System.Runtime.InteropServices.ComTypes.IPersistFile)o).Load(lnkPath, 0);
+                pfd = Marshal.AllocCoTaskMem(SIZEOF_WIN32_FIND_DATAW);
+                Marshal.WriteInt32(pfd, 0);
+                System.Text.StringBuilder pszFile = new System.Text.StringBuilder(260);
+                if(((IShellLinkW)o).GetPath(pszFile, 260, pfd, 0) != 0) {
+                    return false;
+                }
+                return (Marshal.ReadInt32(pfd) & FILE_ATTRIBUTE_DIRECTORY) != 0;
+            }
+            catch(Exception ex) {
+                QTUtility2.MakeErrorLog(ex, "SubDirTipForm LinkTargetIsDirectory");
+                return false;
+            }
+            finally {
+                if(pfd != IntPtr.Zero) {
+                    Marshal.FreeCoTaskMem(pfd);
+                }
+                if(o != null) {
+                    Marshal.ReleaseComObject(o);
+                }
+            }
+        }
+
         private List<QMenuItem> CreateMenu(DirectoryInfo di, string pathChild) {
             List<QMenuItem> list = new List<QMenuItem>();
             List<QMenuItem> collection = new List<QMenuItem>();
@@ -288,9 +327,15 @@ namespace QTTabBarLib {
                                 string linkTargetPath = ShellMethods.GetLinkTargetPath(lnkPath);
                                 if(!string.IsNullOrEmpty(linkTargetPath)) {
                                     DirectoryInfo diSub = new DirectoryInfo(linkTargetPath);
-                                    if(diSub.Exists) {
+                                    // Don't probe network targets on the UI thread: an offline server blocks until the SMB timeout.
+                                    // For them the folder flag stored in the link decides, and the folder's contents load
+                                    // only when its submenu is opened (FindFile does not probe network paths).
+                                    bool fNetworkTarget = QTUtility2.IsNetworkPath(linkTargetPath);
+                                    if(fNetworkTarget ? LinkTargetIsDirectory(lnkPath) : diSub.Exists) {
                                         string str12 = QTUtility2.MakeNameEllipsis(Path.GetFileNameWithoutExtension(info2.Name), out fTruncated);
-                                        QMenuItem item2 = CreateDirectoryItem(diSub, str12, false, true);
+                                        QMenuItem item2 = fNetworkTarget
+                                                ? CreateNetworkLinkItem(str12)
+                                                : CreateDirectoryItem(diSub, str12, false, true);
                                         if(item2 != null) {
                                             item2.Path = lnkPath;
                                             item2.TargetPath = linkTargetPath;
@@ -506,11 +551,6 @@ namespace QTTabBarLib {
 
         //  添加鼠标中键事件
         private void ddmr_ItemClicked(object sender, ToolStripItemClickedEventArgs e) {
-            if (fMiddleButton)  // 如果是点了中键， 则不进行关闭
-            {
-                return;
-            }
-
             if(MenuItemClicked != null) {
                 if((e.ClickedItem is ToolStripMenuItem) && ((ToolStripMenuItem)e.ClickedItem).Checked) {
                     CheckedItemsClick();
@@ -1005,7 +1045,9 @@ namespace QTTabBarLib {
 
         private bool ShowThumbnailTooltip(ToolStripMenuItemEx tsmi, bool fKey) {
             if((menuIsShowing && (draggingPath == null)) && !fSuppressThumbnail) {
-                if((!Config.Tips.SubDirTipsPreview ^ (ModifierKeys == Keys.Shift)) && ThumbnailTooltipForm.ExtIsSupported(Path.GetExtension(tsmi.ThumbnailPath).ToLower())) {
+                // No previews of network files (UNC, mapped drives, shortcuts to them): the preview reads and decodes the
+                // file on the UI thread, and an offline server blocks until the SMB timeout. The list view skips UNC too.
+                if((Config.Tips.SubDirTipsPreview ^ (ModifierKeys == Keys.Shift)) && ThumbnailTooltipForm.ExtIsSupported(Path.GetExtension(tsmi.ThumbnailPath).ToLower()) && !QTUtility2.IsNetworkPath(tsmi.ThumbnailPath)) {
                     if(iThumbnailIndex == tsmi.ThumbnailIndex) {
                         return false;
                     }
@@ -1127,7 +1169,6 @@ namespace QTTabBarLib {
             if (e.Button == MouseButtons.Middle)
             {
                 // 中键新建标签
-                fMiddleButton = true;
                 QMenuItem item = (QMenuItem)sender;
                 var qtTabBarClass = InstanceManager.GetThreadTabBar();
                 if (null != qtTabBarClass)
@@ -1141,7 +1182,6 @@ namespace QTTabBarLib {
             }
             else
             {
-                fMiddleButton = false;
                 QTUtility2.log("tsmi_MouseUp others");
             }
             draggingPath = null;

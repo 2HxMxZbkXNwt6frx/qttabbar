@@ -128,9 +128,9 @@ namespace QuizoPlugins {
         }
 
         private void Update() {
-            Address[] addresses;
-            if(pluginServer.TryGetSelection(out addresses)) {
-                pluginServer.UpdateItem(this, addresses.Length > 0, false);
+            bool fHasSelection;
+            if(Helper.TryGetHasSelection(pluginServer, shellBrowser, out fHasSelection)) {
+                pluginServer.UpdateItem(this, fHasSelection, false);
             }
 			// Helper.EnableIfFocusedViewHasSelection( this.pluginServer, this );
         }
@@ -138,6 +138,47 @@ namespace QuizoPlugins {
 
     static class Helper
     {
+        private const uint SVGIO_SELECTION = 0x00000001;
+
+        // Stands in for "TryGetSelection(out addresses) ... addresses.Length > 0" in the selection and
+        // navigation handlers, which only need to know whether anything is selected. SelectionChanged
+        // is raised after every (debounced) selection change, and TryGetSelection builds an Address
+        // (display name and PIDL copy) for each selected item, once per plugin. Like TryGetSelection,
+        // returns false when nothing is selected.
+        public static bool TryGetHasSelection(IPluginServer pluginServer, IShellBrowser shellBrowser, out bool fHasSelection) {
+            int count = GetSelectedCount(shellBrowser);
+            if(count >= 0) {
+                fHasSelection = count > 0;
+                return fHasSelection;
+            }
+            Address[] addresses;
+            if(pluginServer.TryGetSelection(out addresses)) {
+                fHasSelection = addresses.Length > 0;
+                return true;
+            }
+            fHasSelection = false;
+            return false;
+        }
+
+        // Selected item count of the active view, or -1 when the view cannot report it.
+        private static int GetSelectedCount(IShellBrowser shellBrowser) {
+            if(shellBrowser == null) return -1;
+            try {
+                IShellView shellView;
+                if(shellBrowser.QueryActiveShellView(out shellView) == 0) {
+                    // Not released: the RCW is shared with QTTabBar's own references to the view.
+                    IFolderView folderView = shellView as IFolderView;
+                    int count;
+                    if(folderView != null && folderView.ItemCount(SVGIO_SELECTION, out count) == 0) {
+                        return count;
+                    }
+                }
+            }
+            catch {
+            }
+            return -1;
+        }
+
         public static void EnableIfFocusedViewHasSelection(IPluginServer pluginServer, IBarButton barButton)
         {
             var tab = pluginServer.SelectedTab;
@@ -159,6 +200,7 @@ namespace QuizoPlugins {
     [Plugin(PluginType.Interactive, Author = "indiff", Name = "Copy", Version = "1.0.0.0", Description = "Copies the selected files.")]
     public class CopyButton : IBarButton {
         private IPluginServer pluginServer;
+        private IShellBrowser shellBrowser;
         private string[] ResStr;
 
 
@@ -166,6 +208,7 @@ namespace QuizoPlugins {
 
         public void Open(IPluginServer pluginServer, IShellBrowser shellBrowser) {
             this.pluginServer = pluginServer;
+            this.shellBrowser = shellBrowser;
 
             if(!pluginServer.TryGetLocalizedStrings(this, 1, out ResStr)) {
                 ResStr = new string[] { StringResources.ButtonNames[1] };
@@ -182,6 +225,7 @@ namespace QuizoPlugins {
 
         public void Close(EndCode code) {
             pluginServer = null;
+            shellBrowser = null;
         }
 
         public void OnShortcutKeyPressed(int index) {
@@ -239,9 +283,9 @@ namespace QuizoPlugins {
         }
 
         private void Update() {
-            Address[] addresses;
-            if(pluginServer.TryGetSelection(out addresses)) {
-                pluginServer.UpdateItem(this, addresses.Length > 0, false);
+            bool fHasSelection;
+            if(Helper.TryGetHasSelection(pluginServer, shellBrowser, out fHasSelection)) {
+                pluginServer.UpdateItem(this, fHasSelection, false);
             }
         }
     }
@@ -337,6 +381,7 @@ namespace QuizoPlugins {
     [Plugin(PluginType.Interactive, Author = "indiff", Name = "Delete", Version = "1.0.0.0", Description = "Deletes the selected files.")]
     public class DeleteButton : IBarButton {
         private IPluginServer pluginServer;
+        private IShellBrowser shellBrowser;
         private string[] ResStr;
 
 
@@ -344,6 +389,7 @@ namespace QuizoPlugins {
 
         public void Open(IPluginServer pluginServer, IShellBrowser shellBrowser) {
             this.pluginServer = pluginServer;
+            this.shellBrowser = shellBrowser;
 
             if(!pluginServer.TryGetLocalizedStrings(this, 1, out ResStr)) {
                 ResStr = new string[] { StringResources.ButtonNames[3] };
@@ -360,6 +406,7 @@ namespace QuizoPlugins {
 
         public void Close(EndCode code) {
             pluginServer = null;
+            shellBrowser = null;
         }
 
         public void OnShortcutKeyPressed(int index) {
@@ -417,9 +464,9 @@ namespace QuizoPlugins {
         }
 
         private void Update() {
-            Address[] addresses;
-            if(pluginServer.TryGetSelection(out addresses)) {
-                pluginServer.UpdateItem(this, addresses.Length > 0, false);
+            bool fHasSelection;
+            if(Helper.TryGetHasSelection(pluginServer, shellBrowser, out fHasSelection)) {
+                pluginServer.UpdateItem(this, fHasSelection, false);
             }
         }
     }
@@ -431,6 +478,7 @@ namespace QuizoPlugins {
     [Plugin(PluginType.Interactive, Author = "indiff", Name = "Copy to Folder", Version = "1.0.0.0", Description = "Opens the Copy to Folder dialog.")]
     public class CopyToButton : IBarButton {
         private IPluginServer pluginServer;
+        private IShellBrowser shellBrowser;
         private string[] ResStr;
 
 
@@ -438,6 +486,7 @@ namespace QuizoPlugins {
 
         public void Open(IPluginServer pluginServer, IShellBrowser shellBrowser) {
             this.pluginServer = pluginServer;
+            this.shellBrowser = shellBrowser;
 
             if(!pluginServer.TryGetLocalizedStrings(this, 1, out ResStr)) {
                 ResStr = new string[] { StringResources.ButtonNames[4] };
@@ -454,6 +503,7 @@ namespace QuizoPlugins {
 
         public void Close(EndCode code) {
             pluginServer = null;
+            shellBrowser = null;
         }
 
         public void OnShortcutKeyPressed(int index) {
@@ -512,9 +562,9 @@ namespace QuizoPlugins {
         }
 
         private void Update() {
-            Address[] addresses;
-            if(pluginServer.TryGetSelection(out addresses)) {
-                pluginServer.UpdateItem(this, addresses.Length > 0, false);
+            bool fHasSelection;
+            if(Helper.TryGetHasSelection(pluginServer, shellBrowser, out fHasSelection)) {
+                pluginServer.UpdateItem(this, fHasSelection, false);
             }
         }
     }
@@ -526,6 +576,7 @@ namespace QuizoPlugins {
     [Plugin(PluginType.Interactive, Author = "indiff", Name = "Move to Folder", Version = "1.0.0.0", Description = "Opens the Move to Folder dialog.")]
     public class MoveToButton : IBarButton {
         private IPluginServer pluginServer;
+        private IShellBrowser shellBrowser;
         private string[] ResStr;
 
 
@@ -533,6 +584,7 @@ namespace QuizoPlugins {
 
         public void Open(IPluginServer pluginServer, IShellBrowser shellBrowser) {
             this.pluginServer = pluginServer;
+            this.shellBrowser = shellBrowser;
 
             if(!pluginServer.TryGetLocalizedStrings(this, 1, out ResStr)) {
                 ResStr = new string[] { StringResources.ButtonNames[5] };
@@ -549,6 +601,7 @@ namespace QuizoPlugins {
 
         public void Close(EndCode code) {
             pluginServer = null;
+            shellBrowser = null;
         }
 
         public void OnShortcutKeyPressed(int index) {
@@ -607,9 +660,9 @@ namespace QuizoPlugins {
         }
 
         private void Update() {
-            Address[] addresses;
-            if(pluginServer.TryGetSelection(out addresses)) {
-                pluginServer.UpdateItem(this, addresses.Length > 0, false);
+            bool fHasSelection;
+            if(Helper.TryGetHasSelection(pluginServer, shellBrowser, out fHasSelection)) {
+                pluginServer.UpdateItem(this, fHasSelection, false);
             }
         }
     }
@@ -696,6 +749,7 @@ namespace QuizoPlugins {
     [Plugin(PluginType.Background, Author = "indiff", Name = "Send to Parent Folder", Version = "1.0.0.1", Description = "Moves the selected files to the parent folder, or copies them while Ctrl is held down.")]
     public class SendToParentButton : IBarButton {
         private IPluginServer pluginServer;
+        private IShellBrowser shellBrowser;
         private string[] ResStr;
 
 
@@ -703,6 +757,7 @@ namespace QuizoPlugins {
 
         public void Open(IPluginServer pluginServer, IShellBrowser shellBrowser) {
             this.pluginServer = pluginServer;
+            this.shellBrowser = shellBrowser;
 
             if(!pluginServer.TryGetLocalizedStrings(this, 1, out ResStr)) {
                 ResStr = new string[] { StringResources.ButtonNames[7] };
@@ -718,8 +773,10 @@ namespace QuizoPlugins {
         }
 
         public void Close(EndCode code) {
-            if(code != EndCode.Hidden)
+            if(code != EndCode.Hidden) {
                 pluginServer = null;
+                shellBrowser = null;
+            }
         }
 
         public void OnShortcutKeyPressed(int index) {
@@ -783,9 +840,9 @@ namespace QuizoPlugins {
             try {
                 string currentPath = pluginServer.SelectedTab.Address.Path;
 
-                Address[] addresses;
-                if(pluginServer.TryGetSelection(out addresses)) {
-                    bool fEnabled = currentPath != null && currentPath.Length > 3 && !currentPath.StartsWith("::") && addresses.Length > 0;
+                bool fHasSelection;
+                if(Helper.TryGetHasSelection(pluginServer, shellBrowser, out fHasSelection)) {
+                    bool fEnabled = currentPath != null && currentPath.Length > 3 && !currentPath.StartsWith("::") && fHasSelection;
 
                     pluginServer.UpdateItem(this, fEnabled, false);
                 }

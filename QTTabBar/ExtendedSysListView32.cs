@@ -26,6 +26,8 @@ using QTTabBarLib.Interop;
 namespace QTTabBarLib {
     internal class ExtendedSysListView32 : ExtendedListViewCommon {
 
+        // Per thread: each Explorer window paints on its own thread, and GDI+ objects are not thread-safe.
+        [ThreadStatic]
         private static SolidBrush sbAlternate;
         private NativeWindowController EditController;
         private List<int> lstColumnFMT;
@@ -491,6 +493,7 @@ namespace QTTabBarLib {
                                     using(Graphics graphics = Graphics.FromHdc(structure.nmcd.hdc)) {
                                         if(sbAlternate == null ||
                                            sbAlternate.Color != Config.Tweaks.AltRowBackgroundColor) {
+                                            if(sbAlternate != null) sbAlternate.Dispose();
                                             sbAlternate = new SolidBrush(Config.Tweaks.AltRowBackgroundColor);
                                         }
                                         graphics.FillRectangle(sbAlternate, structure.nmcd.rc.ToRectangle());

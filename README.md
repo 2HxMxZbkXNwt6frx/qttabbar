@@ -4,7 +4,7 @@
 
 ## About this fork
 
-Tested on Windows 11 Pro 26H2, build 26300.9711. Other builds may behave differently.
+Tested on Windows 11 Pro 26H2, builds 26300.9711 and 26300.9974. Other builds may behave differently; build 26300.10248 hides the bars (see [Known limitations](#known-limitations)).
 
 ### What this fork changes
 
@@ -19,6 +19,7 @@ Tested on Windows 11 Pro 26H2, build 26300.9711. Other builds may behave differe
 - **Tabs between windows.** Drag a tab out of its window to give it a window of its own, or drop it on another tabbed window to move it there.
 - **Control Panel.** Explorer replaces a folder window that is sent to a Control Panel page, and its tabs used to go with it. Now the tabs come back in a new window in the same place, and the Control Panel window moves aside.
 - **Desktop menu.** A click on an empty spot of the desktop opens a menu of recently closed folders, recent files, applications and groups, as in 2048. A double-click by default; one click is in the menu's own settings (*Desktop menu settings* at its end), and the 2048 settings converter takes it over. No taskbar toolbar is needed: Explorer starts the menu at sign-in from the Startup folder entry *QTTabBar Desktop Menu*. Folders from the menu open as tabs in the window you used last. 2048 desktop tool skins work, on the title rows and in their colors on the item rows: Options > Appearance > *Desktop menu*, *Title image...* and *Opacity* in the menu's own settings, or the 2048 settings converter. The *QTTab Desktop Tool* toolbar of a Windows 10 style taskbar loads again too: the installer had registered it under a class name that doesn't exist.
+- **Reliability.** A full code review of this fork fixed about 100 bugs (1.6.4-26h2.10). Among them: making a new file broke tab switching and Back in that window; copying a path from a menu could corrupt Explorer's memory; a group whose folder no longer exists crashed its right-click menu; a shortcut to a sleeping NAS froze the window on hover; locked tabs whose folder was briefly unreachable were closed and lost; renaming a group in Options turned the first letter into its shortcut; the Quick plugin's *Open File Explorer* force-closed every Explorer window. Thumbnail and menu leaks, a deadlock between Explorer windows and several Options pages that dropped edits are fixed as well.
 - **Version.** Builds of this fork carry upstream's version and this fork's id, like `1.6.4-26h2.4`. Options, About, Programs and Features and the DLL's details show it.
 - **Button images.** Reads QTTabBar 1.x and 2048 image strips.
 - **Japanese UI.** A built-in Japanese language (Options > Language). The plugins that come with QTTabBar have English and Japanese names instead of Chinese ones, and the Options dialog's dark theme no longer shows white text on light buttons.
@@ -66,6 +67,7 @@ QTTabBar 2048 is a separate closed-source program and isn't part of this project
 
 ### Known limitations
 
+- **Windows 11 26H2 build 26300.10248** (the December 2026 update) hides the classic toolbar again, and `Win11ToolbarFix` doesn't bring it back yet: no mode, and no other feature flag tried so far, makes Explorer load the bars. Builds 26300.9711 and 26300.9974 work. Until this is solved, pause Windows Update if you depend on the tab bar; uninstalling that update brings the bars back.
 - The installer is unsigned, so Windows may show a SmartScreen warning.
 - Selecting a tab on a network share that doesn't answer still waits for the Windows timeout (about 5 seconds).
 - The window that comes back after a Control Panel page has the same tabs in the same order, but not their back/forward history. A window with a single tab is replaced by the Control Panel window, as Explorer does on its own.

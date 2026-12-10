@@ -44,7 +44,6 @@ namespace QuizoPlugins {
                 ResStr = new string[] { StringResources.ButtonNames[0] };
             }
 
-            this.pluginServer.SelectionChanged += pluginServer_SelectionChanged;
             this.pluginServer.NavigationComplete += pluginServer_NavigationComplete;
         }
 
@@ -95,7 +94,11 @@ namespace QuizoPlugins {
                 {
                     if (notdup.Contains(tabs[i].Address.Path))
                     {
-                        dups.Add(tabs[i]);
+                        // ITab.Close ignores the lock, so leave locked tabs alone here.
+                        if (!tabs[i].Locked)
+                        {
+                            dups.Add(tabs[i]);
+                        }
                     }
                     else
                     {
@@ -135,15 +138,11 @@ namespace QuizoPlugins {
             Update();
         }
 
-        private void pluginServer_SelectionChanged(object sender, PluginEventArgs e) {
-            Update();
-        }
-
+        // The button works on tabs, not on the file selection, so it stays enabled. It used to be
+        // enabled from TryGetSelection on every selection change, which built an Address for each
+        // selected item only to test for a non-empty selection.
         private void Update() {
-            Address[] addresses;
-            if(pluginServer.TryGetSelection(out addresses)) {
-                pluginServer.UpdateItem(this, addresses.Length > 0, false);
-            }
+            pluginServer.UpdateItem(this, true, false);
         }
     }
 
@@ -168,7 +167,6 @@ namespace QuizoPlugins {
             }
 
             this.pluginServer.NavigationComplete += pluginServer_NavigationComplete;
-            this.pluginServer.SelectionChanged += pluginServer_SelectionChanged;
         }
 
         public bool QueryShortcutKeys(out string[] actions) {
@@ -208,54 +206,9 @@ namespace QuizoPlugins {
         }
 
         public void OnButtonClick() {
-            //  去重
-            ITab[] tabs = pluginServer.GetTabs();
-            if (null != tabs && tabs.Length > 0)
-            {
-                List<string> notdup = new List<string>();
-                List<ITab> dups = new List<ITab>();
-                for (int i = 0; i < tabs.Length; i++)
-                {
-                    if (notdup.Contains(tabs[i].Address.Path))
-                    {
-                        dups.Add(tabs[i]);
-                    }
-                    else
-                    {
-                        notdup.Add(tabs[i].Address.Path);
-                    }
-
-                    // MessageBox.Show(tabs[i].Address.Path);
-                }
-
-                if (dups.Count > 0)
-                {
-                    foreach (ITab tab in dups)
-                    {
-                        tab.Close();
-                    }
-                }
-            }
-            // 排序
-            tabs = pluginServer.GetTabs();
-            if (tabs.Length > 0)
-            {
-                List<string> sorts = new List<string>();
-                for (int i = 0; i < tabs.Length; i++)
-                {
-                    sorts.Add(tabs[i].Text);
-                }
-
-                sorts.Sort();
-
-                for (int i = 0; i < tabs.Length; i++)
-                {
-                    int idx = sorts.IndexOf(tabs[i].Text);
-                    if (idx >= 0) {
-                        tabs[i].Insert(idx);
-                    }
-                }
-            }
+            // Only sort (closing duplicates is the Close Duplicate Tabs button's job). The host's
+            // sort is used because moving each tab to its index in a sorted list left them out of order.
+            pluginServer.ExecuteCommand(Commands.ReorderTabsByName, false);
         }
 
         public bool ShowTextLabel {
@@ -277,15 +230,11 @@ namespace QuizoPlugins {
             Update();
         }
 
-        private void pluginServer_SelectionChanged(object sender, PluginEventArgs e) {
-            Update();
-        }
-
+        // The button works on tabs, not on the file selection, so it stays enabled. It used to be
+        // enabled from TryGetSelection on every selection change, which built an Address for each
+        // selected item only to test for a non-empty selection.
         private void Update() {
-            Address[] addresses;
-            if(pluginServer.TryGetSelection(out addresses)) {
-                pluginServer.UpdateItem(this, addresses.Length > 0, false);
-            }
+            pluginServer.UpdateItem(this, true, false);
         }
     }
 

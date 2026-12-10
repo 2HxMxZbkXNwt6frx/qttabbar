@@ -163,6 +163,10 @@ namespace QTTabBarLib {
                 if(components != null) components.Dispose();
             }
             base.Dispose(disposing);
+            if(disposing && fontScaled != null) {   // after the tool strip that uses it
+                fontScaled.Dispose();
+                fontScaled = null;
+            }
         }
 
         public override void GetBandInfo(uint dwBandID, uint dwViewMode, ref DESKBANDINFO dbi) {
@@ -253,6 +257,8 @@ namespace QTTabBarLib {
         private int dropInsertIndex = -1;            // where dropped files become buttons
         private CommandBarItem dropTargetItem;       // or the button whose target takes the drop
         private int dropMenuIndex = -1;              // or the Menu button that gets them as child items
+        private CommandBarItem dropProbeItem;        // button whose drop-target probe is cached for this drag
+        private bool dropProbeTarget, dropProbeCopy;
 
         private static List<string> PathsFromHDrop(IntPtr hDrop) {
             List<string> paths = new List<string>();
@@ -272,6 +278,7 @@ namespace QTTabBarLib {
             catch {
                 draggedPaths = null;
             }
+            dropProbeItem = null;
             return EffectAt(pnt, grfKeyState);
         }
 
@@ -282,6 +289,7 @@ namespace QTTabBarLib {
         private void dropTarget_DragFileLeave(object sender, EventArgs e) {
             draggedPaths = null;
             dropTargetItem = null;
+            dropProbeItem = null;
             dropInsertIndex = -1;
             dropMenuIndex = -1;
         }
@@ -306,6 +314,7 @@ namespace QTTabBarLib {
             finally {
                 draggedPaths = null;
                 dropTargetItem = null;
+                dropProbeItem = null;
             }
         }
 
@@ -332,13 +341,22 @@ namespace QTTabBarLib {
                 float pos = IsVerticalBar ? (client.Y - b.Top) / (float)Math.Max(1, b.Height) : (client.X - b.Left) / (float)Math.Max(1, b.Width);
                 if(pos > 0.2f && pos < 0.8f) {
                     string path = ExpandPath(item.Path);
-                    using(IDLWrapper wrapper = new IDLWrapper(path)) {
-                        if(wrapper.Available && wrapper.IsDropTarget) {
-                            dropTargetItem = item;
-                            if(!wrapper.IsFolder || IsProgram(path)) return DragDropEffects.Copy;
-                            bool sameRoot = string.Equals(SafeRoot(path), SafeRoot(draggedPaths[0]), StringComparison.OrdinalIgnoreCase);
-                            return DropTargetWrapper.MakeEffect(keyState, sameRoot ? 0 : 1);
+                    // DragOver comes many times a second: probe each button's target once per drag.
+                    if(!ReferenceEquals(item, dropProbeItem)) {
+                        dropProbeItem = item;
+                        dropProbeTarget = dropProbeCopy = false;
+                        using(IDLWrapper wrapper = new IDLWrapper(path)) {
+                            if(wrapper.Available && wrapper.IsDropTarget) {
+                                dropProbeTarget = true;
+                                dropProbeCopy = !wrapper.IsFolder || IsProgram(path);
+                            }
                         }
+                    }
+                    if(dropProbeTarget) {
+                        dropTargetItem = item;
+                        if(dropProbeCopy) return DragDropEffects.Copy;
+                        bool sameRoot = string.Equals(SafeRoot(path), SafeRoot(draggedPaths[0]), StringComparison.OrdinalIgnoreCase);
+                        return DropTargetWrapper.MakeEffect(keyState, sameRoot ? 0 : 1);
                     }
                 }
             }
@@ -407,6 +425,10 @@ namespace QTTabBarLib {
 
         private void toolStrip_MouseDown(object sender, MouseEventArgs e) {
             pressedItem = null;
+            if(reordering) {   // a drag that ended off the bar without a MouseUp (capture lost)
+                reordering = false;
+                toolStrip.Cursor = Cursors.Default;
+            }
             if(e.Button != MouseButtons.Left) return;
             ToolStripItem at = toolStrip.GetItemAt(e.Location);
             if(at != null && at.Tag is int && (int)at.Tag >= 0) {
@@ -421,6 +443,9 @@ namespace QTTabBarLib {
                 Size drag = SystemInformation.DragSize;
                 if(Math.Abs(e.X - pressPoint.X) <= drag.Width && Math.Abs(e.Y - pressPoint.Y) <= drag.Height) return;
                 reordering = true;
+                // ToolStrip captures the mouse only for plain buttons; split / menu buttons need it
+                // too, or a release off the bar never reaches toolStrip_MouseUp.
+                toolStrip.Capture = true;
             }
             toolStrip.Cursor = IsVerticalBar ? Cursors.SizeNS : Cursors.SizeWE;
         }
@@ -588,7 +613,8 @@ namespace QTTabBarLib {
                 return new ToolStripSeparator();
             }
             string text = DisplayText(item);
-            Image image = ItemImage(item, ShownIconSize);
+            bool genericImage;
+            Image image = ItemImage(item, ShownIconSize, out genericImage);
             ToolStripItem button;
             if(item.Type == CommandBarItemType.Menu) {
                 // Opens its child items, on the button or the arrow.
@@ -620,7 +646,8 @@ namespace QTTabBarLib {
                 button = plain;
             }
             button.ImageScaling = ToolStripItemImageScaling.None;
-            button.DisplayStyle = ShowLabels || image == null ? ToolStripItemDisplayStyle.ImageAndText : ToolStripItemDisplayStyle.Image;
+            // A placeholder icon (network target) doesn't tell buttons apart: show the name too.
+            button.DisplayStyle = ShowLabels || image == null || genericImage ? ToolStripItemDisplayStyle.ImageAndText : ToolStripItemDisplayStyle.Image;
             if(IsVerticalBar && ShowLabels) {
                 button.TextImageRelation = TextImageRelation.ImageAboveText;
             }
@@ -633,14 +660,28 @@ namespace QTTabBarLib {
         }
 
         private const string MenuIcon = @"%SystemRoot%\system32\shell32.dll,3";   // a closed folder
+        private const string FileIcon = @"%SystemRoot%\system32\shell32.dll,0";   // a blank document
 
         private Image ItemImage(CommandBarItem item, int size) {
+            bool generic;
+            return ItemImage(item, size, out generic);
+        }
+
+        // generic: the image is a placeholder shared by other buttons (a network target's).
+        private Image ItemImage(CommandBarItem item, int size, out bool generic) {
+            generic = false;
             Image image = CommandBarIcons.ForIconSpec(item.Icon, size);
             if(image != null) return image;
             switch(item.Type) {
                 case CommandBarItemType.Group: return GroupImage(item, size);
                 case CommandBarItemType.Menu: return CommandBarIcons.ForIconSpec(MenuIcon, size);
-                default: return CommandBarIcons.ForPath(item.Path, size);
+                default:
+                    // Network targets are not looked up (CommandBarIcons.IsRemote): a generic icon.
+                    if(CommandBarIcons.IsRemote(item.Path)) {
+                        generic = true;
+                        return CommandBarIcons.ForIconSpec(item.Split ? MenuIcon : FileIcon, size);
+                    }
+                    return CommandBarIcons.ForPath(item.Path, size);
             }
         }
 
@@ -648,7 +689,7 @@ namespace QTTabBarLib {
         private Image GroupImage(CommandBarItem item, int size) {
             foreach(string name in item.Groups ?? new string[0]) {
                 Group group = GroupsManager.GetGroup(name);
-                if(group == null || group.Paths.Count == 0) continue;
+                if(group == null || group.Paths.Count == 0 || CommandBarIcons.IsRemote(group.Paths[0])) continue;
                 Image image = CommandBarIcons.ForPath(group.Paths[0], size);
                 if(image != null) return image;
             }
@@ -661,8 +702,19 @@ namespace QTTabBarLib {
             if(item.Type == CommandBarItemType.Group) {
                 return item.Groups == null ? "" : string.Join(", ", item.Groups);
             }
+            string path = ExpandPath(item.Path);
+            if(CommandBarIcons.IsRemote(path)) {
+                // Not looked up (see IsRemote). "\\server\share\" and "Z:\" have no file name.
+                try {
+                    string name = Path.GetFileName(path.TrimEnd('\\'));
+                    if(!string.IsNullOrEmpty(name)) return name;
+                }
+                catch {
+                }
+                return path;
+            }
             try {
-                using(IDLWrapper wrapper = new IDLWrapper(ExpandPath(item.Path))) {
+                using(IDLWrapper wrapper = new IDLWrapper(path)) {
                     if(wrapper.Available && !string.IsNullOrEmpty(wrapper.DisplayName)) return wrapper.DisplayName;
                 }
             }
@@ -1080,6 +1132,8 @@ namespace QTTabBarLib {
         }
 
         private void barMenu_Opening(object sender, CancelEventArgs e) {
+            // Dispose, not just Clear: shown submenus (Add group, Icon size) keep their popup windows.
+            foreach(ToolStripItem old in barMenu.Items.Cast<ToolStripItem>().ToArray()) old.Dispose();
             barMenu.Items.Clear();
             CommandBarItem[] items = Items ?? new CommandBarItem[0];
             int index = menuItemIndex;
@@ -1259,8 +1313,16 @@ namespace QTTabBarLib {
         private static void Save(Action change) {
             try {
                 change();
-                ConfigManager.WriteConfig();
+                // VerticalBarVisible is stored alone, maybe by another process: don't write back a stale copy.
+                QTCommandBarVertical.ReadVisibleSetting();
+                ConfigManager.WriteConfig(Category: "cmdbars");
                 RebuildAll();
+                // Other Explorer processes read the bars only at start; a later WriteConfig there
+                // would put their old buttons back.
+                InstanceManager.StaticBroadcast(() => {
+                    ConfigManager.ReadConfig(Category: "cmdbars");
+                    RebuildAll();
+                });
             }
             catch(Exception ex) {
                 QTUtility2.MakeErrorLog(ex, "CommandBarBand.Save");

@@ -43,8 +43,11 @@ namespace QTTabBarLib {
                     ? string.Format("アイコンサイズ ({0}～{1}):", QTButtonBar.MinIconSize, QTButtonBar.MaxIconSize)
                     : string.Format("Icon size ({0}-{1}):", QTButtonBar.MinIconSize, QTButtonBar.MaxIconSize);
             // Keeps LargeButtons (the 16 or 24 px image set, also in the previews) in step with the size.
-            DependencyPropertyDescriptor.FromProperty(Spinner.ValueProperty, typeof(Spinner)).AddValueChanged(spnIconSize,
-                    (sender, e) => chkLargeButtons.IsChecked = spnIconSize.Value > 16);
+            DependencyPropertyDescriptor dpdIconSize = DependencyPropertyDescriptor.FromProperty(Spinner.ValueProperty, typeof(Spinner));
+            EventHandler onIconSizeChanged = (sender, e) => chkLargeButtons.IsChecked = spnIconSize.Value > 16;
+            dpdIconSize.AddValueChanged(spnIconSize, onIconSizeChanged);
+            // The descriptor is cached statically; without this it keeps every closed dialog alive.
+            Dispatcher.ShutdownStarted += (sender, e) => dpdIconSize.RemoveValueChanged(spnIconSize, onIconSizeChanged);
         }
 
 

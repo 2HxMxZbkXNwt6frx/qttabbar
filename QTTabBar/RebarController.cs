@@ -34,6 +34,7 @@ namespace QTTabBarLib {
         private IntPtr ExplorerHandle;
         private TextureBrush textureBrushRebar; 
         private Bitmap bmpRebar;
+        private string failedRebarImageFile;   // did not load: WM_ERASEBKGND doesn't retry it
         private NativeWindowController rebarController;
         private NativeWindowController menuController;
         private int DefaultRebarCOLORREF = -1;
@@ -127,15 +128,17 @@ namespace QTTabBarLib {
                     using (Bitmap bitmap = new Bitmap(Config.Skin.RebarImageFile))
                     {
                         bmpRebar = new Bitmap(bitmap, bitmap.Size);
-                        textureBrushRebar = new TextureBrush(bmpRebar);
                         if (Path.GetExtension(Config.Skin.RebarImageFile).PathEquals(".bmp"))
                         {
                             bmpRebar.MakeTransparent(Color.Magenta);
                         }
+                        // After MakeTransparent: the brush keeps its own copy of the image.
+                        textureBrushRebar = new TextureBrush(bmpRebar);
                     }
                 }
                 catch(Exception ex)
                 {
+                    failedRebarImageFile = Config.Skin.RebarImageFile;
                     QTUtility2.MakeErrorLog(ex, "RebarController CreateRebarImage");
                 }
             }
@@ -334,7 +337,7 @@ namespace QTTabBarLib {
 
                     // Draw the Rebar image
                     if(VisualStyleRenderer.IsSupported && Config.Skin.UseRebarImage && Config.Skin.RebarImageFile.Length > 0) {
-                        if(bmpRebar == null) {
+                        if(bmpRebar == null && Config.Skin.RebarImageFile != failedRebarImageFile) {
                             CreateRebarImage();
                         }
                         if(bmpRebar != null) {
@@ -431,6 +434,9 @@ namespace QTTabBarLib {
         }
 
         public void Dispose() {
+            // Unhook our handlers from the subclasses (NativeWindowController.ReleaseHandle).
+            if(rebarController != null) rebarController.ReleaseHandle();
+            if(menuController != null) menuController.ReleaseHandle();
             if(bmpRebar != null) {
                 bmpRebar.Dispose();
                 bmpRebar = null;

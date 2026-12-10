@@ -182,7 +182,7 @@ namespace QTTabBarLib {
                     if(list[0].Cells[2].ToolTipText == VALUE_ERROR) {
                         count = list.Count;
                     }
-                    if(list.Count > 1) {
+                    else if(list.Count > 1) {
                         num2++;
                         num += list.Count;
                     }
@@ -307,7 +307,7 @@ namespace QTTabBarLib {
                             dicResult[toolTipText].Add(row3);
                         }
                     }
-                    cMatched_Prv += dicResult.Values.Count(list3 => list3.Count > 1);
+                    cMatched_Prv += dicResult.Count(pair => pair.Key != VALUE_ERROR && pair.Value.Count > 1);
                 }
             }
             else if(e.KeyCode == Keys.Escape) {
@@ -532,7 +532,7 @@ namespace QTTabBarLib {
         }
 
         private void SetButtonsEnabled(bool fEnabled) {
-            btnClose.Text = fEnabled ? "Close" : "Stop";
+            btnClose.Text = fEnabled ? QTUtility.TextResourcesDic["FileHashComputer"][2] : "Stop";
             btnClear.Enabled = btnRefresh.Enabled = cmbHashType.Enabled = fEnabled;
         }
 
@@ -547,7 +547,7 @@ namespace QTTabBarLib {
                 list = dicResult[strHash];
                 list.Add(addedRow);
             }
-            if(list.Count > 1) {
+            if(list.Count > 1 && strHash != VALUE_ERROR) {
                 RowProperties tag = (RowProperties)list[0].Tag;
                 if(tag.colorIndex < 0) {
                     foreach(DataGridViewRow row in list) {

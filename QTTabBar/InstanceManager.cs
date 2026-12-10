@@ -125,6 +125,9 @@ namespace QTTabBarLib {
                 ConcurrencyMode = ConcurrencyMode.Reentrant,
                 InstanceContextMode = InstanceContextMode.PerSession)]
         private class CommService : ICommService {
+            // Sessions of different processes run in parallel: guards callbacks and sdInstances.
+            // Never held across a call to a client.
+            private static readonly object serverLock = new object();
 
             /// <summary>
             /// Checks whether the client connection has dropped
@@ -137,8 +140,10 @@ namespace QTTabBarLib {
             /// Checks for and removes dropped client connections
             /// </summary>
             private static void CheckConnections() {
-                callbacks.RemoveAll(IsDead);
-                sdInstances.RemoveAllValues(c => !callbacks.Contains(c));
+                lock(serverLock) {
+                    callbacks.RemoveAll(IsDead);
+                    sdInstances.RemoveAllValues(c => !callbacks.Contains(c));
+                }
             }
 
             /// <summary>
@@ -152,8 +157,10 @@ namespace QTTabBarLib {
             /// Gets the total number of instances
             /// </summary>
             public int GetTotalInstanceCount() {
-                CheckConnections();
-                return sdInstances.Count;
+                lock(serverLock) {
+                    CheckConnections();
+                    return sdInstances.Count;
+                }
             }
 
             public void AddToTrayIcon(IntPtr tabBarHandle, IntPtr explorerHandle, string currentPath, string[] tabNames, string[] tabPaths) {
@@ -171,28 +178,42 @@ namespace QTTabBarLib {
 
             public void SelectTabOnOtherTabBar(IntPtr tabBarHandle, int index) {
                 ICommClient comm;
-                if(sdInstances.TryGetValue(tabBarHandle, out comm)) {
+                bool found;
+                lock(serverLock) found = sdInstances.TryGetValue(tabBarHandle, out comm);
+                if(found) {
                     QTUtility2.log("SelectTabOnOtherTabBar comm.Execute");
                     comm.Execute(DelToByte(new Action(() => {
                         using(new Keychain(rwLockTabBar, false)) {
                             QTTabBarClass tabbar;
                             if(sdTabHandles.TryGetValue(tabBarHandle, out tabbar)) {
-                                tabbar.SelectedTabIndex = index;
+                                SelectTabOnOwnThread(tabbar, index);
                             }
                         }
                     })));
                 }
             }
 
+            // Runs on a WCF I/O thread; the tab control and the shell's COM objects belong to the
+            // window's STA thread. Kept out of the serialized lambda above: a lambda created inside
+            // it would be cached in a public field of its closure, and SerializeDelegate cannot
+            // read that field back while it is still null, so the whole action would be lost.
+            private static void SelectTabOnOwnThread(QTTabBarClass tabbar, int index) {
+                if(!tabbar.IsHandleCreated) return;
+                tabbar.BeginInvoke(new Action(() => tabbar.SelectedTabIndex = index));
+            }
+
             public bool ExecuteOnMainProcess(byte[] encodedAction, bool doAsync) {
-                CheckConnections();
-                if(IsMainProcess()) {
-                    return true;
+                ICommClient callback;
+                lock(serverLock) {
+                    CheckConnections();
+                    if(IsMainProcess()) {
+                        return true;
+                    }
+                    else if(sdInstances.Count == 0) {
+                        return false;
+                    }
+                    callback = sdInstances.Peek();
                 }
-                else if(sdInstances.Count == 0) {
-                    return false;
-                }
-                ICommClient callback = sdInstances.Peek();
                 if(doAsync) {
                     QTUtility2.log("ExecuteOnMainProcess: dispatching async Task.Run");
                     // if (!IsDead( callback ))
@@ -268,8 +289,11 @@ namespace QTTabBarLib {
             public void Broadcast(byte[] encodedAction) {
                 // TimeSpan start = new TimeSpan(DateTime.Now.Ticks);
                 ICommClient sender = GetCallback();
-                CheckConnections();
-                List<ICommClient> targets = callbacks.Where(c => c != sender).ToList();
+                List<ICommClient> targets;
+                lock(serverLock) {
+                    CheckConnections();
+                    targets = callbacks.Where(c => c != sender).ToList();
+                }
                 QTUtility2.log("Broadcast: dispatching async Task.Run to " + targets.Count + " targets");
                 Task.Run(() => {
                     int i = 0;
@@ -296,26 +320,36 @@ namespace QTTabBarLib {
             }
 
             public void DeleteInstance(IntPtr hwnd) {
-                CheckConnections();
-                sdInstances.Remove(hwnd);
+                lock(serverLock) {
+                    CheckConnections();
+                    sdInstances.Remove(hwnd);
+                }
             }
 
             public bool IsMainProcess() {
-                CheckConnections();
-                return sdInstances.Count > 0 && GetCallback() == sdInstances.Peek();
+                ICommClient callback = GetCallback();
+                lock(serverLock) {
+                    CheckConnections();
+                    return sdInstances.Count > 0 && callback == sdInstances.Peek();
+                }
             }
 
             public void Subscribe() {
                 ICommClient callback = GetCallback();
-                if(!callbacks.Contains(callback)) {
-                    callbacks.Add(callback);
+                lock(serverLock) {
+                    if(!callbacks.Contains(callback)) {
+                        callbacks.Add(callback);
+                    }
                 }
             }
 
             public void PushInstance(IntPtr hwnd) {
-                CheckConnections();
-                if(!callbacks.Contains(GetCallback())) return; // hmmm....
-                sdInstances.Push(hwnd, GetCallback());
+                ICommClient callback = GetCallback();
+                lock(serverLock) {
+                    CheckConnections();
+                    if(!callbacks.Contains(callback)) return; // hmmm....
+                    sdInstances.Push(hwnd, callback);
+                }
             }
         }
 
@@ -482,6 +516,21 @@ namespace QTTabBarLib {
             return commClient.State == CommunicationState.Opened ? commClient.Channel : null;
         }
 
+        // A failed call (shell process busy, exiting or faulted) must not break the caller, e.g. a closing tab bar.
+        private static void TryService(Action<ICommService> call) {
+            ICommService service = GetChannel();
+            if(service == null) return;
+            try {
+                call(service);
+            }
+            catch(CommunicationException ex) {   // includes FaultException, CommunicationObjectFaultedException
+                QTUtility2.MakeErrorLog(ex, "InstanceManager service call");
+            }
+            catch(TimeoutException ex) {
+                QTUtility2.MakeErrorLog(ex, "InstanceManager service call");
+            }
+        }
+
         /// <summary>
         /// Static broadcast - sends the operation to every instance
         /// </summary>
@@ -508,7 +557,7 @@ namespace QTTabBarLib {
         public static void LocalTabBroadcast(Action<QTTabBarClass> action, Thread skip = null) {
             using(new Keychain(rwLockTabBar, false)) {
                 foreach(var pair in dictTabInstances) {
-                    if(pair.Key != skip) {
+                    if(pair.Key != skip && pair.Value.IsHandleCreated) {
                         pair.Value.BeginInvoke(action, pair.Value);   
                     }
                 }
@@ -533,7 +582,7 @@ namespace QTTabBarLib {
         public static void LocalBBarBroadcast(Action<QTButtonBar> action, Thread skip = null) {
             using(new Keychain(rwLockBtnBar, false)) {
                 foreach(var pair in dictBBarInstances) {
-                    if(pair.Key != skip) {
+                    if(pair.Key != skip && pair.Value.IsHandleCreated) {
                         pair.Value.BeginInvoke(action, pair.Value);
                     }
                 }
@@ -631,17 +680,17 @@ namespace QTTabBarLib {
         /// Unregisters a tab bar instance
         /// </summary>
         public static bool UnregisterTabBar() {
+            IntPtr handle;
             using(new Keychain(rwLockTabBar, true)) {
                 QTTabBarClass tabbar;
-                if(dictTabInstances.TryGetValue(Thread.CurrentThread, out tabbar)) {
-                    IntPtr handle = tabbar.Handle;
-                    dictTabInstances.Remove(Thread.CurrentThread);
-                    sdTabHandles.Remove(handle);
-                    ICommService service = GetChannel();
-                    if(service != null) service.DeleteInstance(handle);
-                }
-                return false;
+                if(!dictTabInstances.TryGetValue(Thread.CurrentThread, out tabbar)) return false;
+                handle = tabbar.Handle;
+                dictTabInstances.Remove(Thread.CurrentThread);
+                sdTabHandles.Remove(handle);
             }
+            // Not under the lock: a reconnect in GetChannel waits for a thread that takes it.
+            TryService(s => s.DeleteInstance(handle));
+            return false;
         }
 
         #region Tab bar windows in every Explorer process
@@ -659,8 +708,22 @@ namespace QTTabBarLib {
             if(hwndExplorer != IntPtr.Zero) PInvoke.SetProp(hwndExplorer, PropTabBar, hwndTabBar);
         }
 
-        public static void UnmarkTabBarWindow(IntPtr hwndExplorer) {
-            if(hwndExplorer != IntPtr.Zero) PInvoke.RemoveProp(hwndExplorer, PropTabBar);
+        // A frame with native Windows 11 tabs has a tab bar per tab: only the bar the mark names
+        // takes it away, and hands it to another bar still in the frame if there is one.
+        public static void UnmarkTabBarWindow(IntPtr hwndExplorer, IntPtr hwndTabBar) {
+            if(hwndExplorer == IntPtr.Zero || PInvoke.GetProp(hwndExplorer, PropTabBar) != hwndTabBar) return;
+            IntPtr hwndOther = IntPtr.Zero;
+            using(new Keychain(rwLockTabBar, false)) {
+                foreach(IntPtr handle in sdTabHandles.Keys) {
+                    QTTabBarClass tabbar;
+                    if(handle != hwndTabBar && sdTabHandles.TryGetValue(handle, out tabbar) && tabbar != null
+                            && tabbar.ExplorerFrame == hwndExplorer && tabbar.CanMarkFrame && PInvoke.IsWindow(handle)) {
+                        hwndOther = handle;
+                    }
+                }
+            }
+            if(hwndOther != IntPtr.Zero) PInvoke.SetProp(hwndExplorer, PropTabBar, hwndOther);
+            else PInvoke.RemoveProp(hwndExplorer, PropTabBar);
         }
 
         public static IntPtr GetTabBarOfWindow(IntPtr hwndExplorer) {
@@ -720,6 +783,13 @@ namespace QTTabBarLib {
         public static int GetTotalInstanceCount() {
             ICommService service = GetChannel();
             return service == null ? dictTabInstances.Count : service.GetTotalInstanceCount();
+        }
+
+        // Tab bars still registered in this process (CloseDW has already unregistered its own).
+        public static bool HasLocalTabBars() {
+            using(new Keychain(rwLockTabBar, false)) {
+                return sdTabHandles.Count > 0;
+            }
         }
 
         // Atomic operations for multithreading 
@@ -927,11 +997,7 @@ namespace QTTabBarLib {
         /// Removes the tray icon
         /// </summary>
         public static void RemoveFromTrayIcon(IntPtr tabBarHandle) {
-            ICommService service = GetChannel();
-            if (service != null)
-            {
-                service.RemoveFromTrayIcon(tabBarHandle);
-            }
+            TryService(s => s.RemoveFromTrayIcon(tabBarHandle));
         }
 
         /// <summary>

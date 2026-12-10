@@ -244,12 +244,12 @@ namespace Qwop {
                 menu.Items.Add(new ToolStripMenuItem("My Documents"));
                 menu.Items.Add(new ToolStripMenuItem("Open...\\Control Panel...\\System"));
                 menu.Items.Add(new ToolStripMenuItem("Open...\\Control Panel...\\Personalization"));   
-                menu.Items.Add(new ToolStripMenuItem("Open...\\Control Panel...\\Programs and Features"));
+                menu.Items.Add(new ToolStripMenuItem("Open...\\Control Panel...\\Network Connections"));
               //  menu.Items.Add(new ToolStripMenuItem("Set current directory JAVA_HOME"));
               //  menu.Items.Add(new ToolStripMenuItem("Set current directory M2_HOME"));
                 menu.Items.Add(new ToolStripMenuItem("View system info"));
-                menu.Items.Add(new ToolStripMenuItem("Open File Explorer"));
-                menu.Items.Add(new ToolStripMenuItem("Restart"));
+                menu.Items.Add(new ToolStripMenuItem("Restart Explorer"));
+                menu.Items.Add(new ToolStripMenuItem("Shut down..."));
 
               //  menu.Items.Add(new ToolStripMenuItem("Set current directory ANT_HOME"));
              //   menu.Items.Add(new ToolStripMenuItem("Set current directory MVND_HOME"));
@@ -324,7 +324,7 @@ namespace Qwop {
 
                     case 3:
                         {
-                            // 3. Programs and Features
+                            // 3. Network Connections
                             if (IsWin7)
                                 path = "::{7007ACC7-3202-11D1-AAD2-00805FC1270E}";
                             else if (IsXP)
@@ -533,7 +533,7 @@ namespace Qwop {
                         }
                     case 5:
                         {
-                            // 5. Open File Explorer
+                            // 5. Restart Explorer
                             /*
                             foreach (Process p in Process.GetProcesses())
                             {
@@ -547,6 +547,8 @@ namespace Qwop {
                             // PInvoke.PostMessage(hwndExplr, WM.CLOSE, IntPtr.Zero, (IntPtr)nCode)
                             Thread.Sleep(800);
                             Process.Start("explorer.exe");*/
+                            if (MessageBox.Show("Restart Windows Explorer? All Explorer windows will close.", "Quick", MessageBoxButtons.OKCancel, MessageBoxIcon.Warning) != DialogResult.OK)
+                                return;
                             string MyDosComLine1, MyDosComLine2, MyDosComLine3;
                             MyDosComLine1 = "taskkill /f /im explorer.exe";//Restart the process for that directory
                             MyDosComLine2 =  "start explorer.exe";//Launch the MyFiles directory
@@ -584,9 +586,10 @@ namespace Qwop {
                         }
                     case 6:
                         {
-                            // 6. Restart
+                            // 6. Shut down
                             IntPtr handle = GetShellTrayWnd();
-                            CloseExplorer(handle, 1);
+                            // Post: the tray shows the modal Shut Down dialog while handling WM_CLOSE.
+                            CloseExplorer(handle, 1, true);
                             // PInvoke.PostMessage(hwndExplr, WM.CLOSE, IntPtr.Zero, (IntPtr)nCode)
                             Thread.Sleep(800);
                             break;

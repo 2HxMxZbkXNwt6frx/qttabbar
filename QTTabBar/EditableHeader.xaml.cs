@@ -149,6 +149,8 @@ namespace QTTabBarLib {
             }
             else if(e.Key == Key.Escape) {
                 EndEdit(true);
+                // Don't let Esc bubble up to OptionsDialog, which closes (cancels) the whole dialog.
+                e.Handled = true;
             }
         }
 

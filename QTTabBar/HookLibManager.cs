@@ -125,7 +125,8 @@ namespace QTTabBarLib {
             catch (Exception)
             {   
                 QTUtility2.log("can not hook in server by get server exception");
-                Config.Window.AutoHookWindow = false;
+                // Not known to be a server (e.g. WMI not ready yet at sign-in): skip the hook library in
+                // this process only. Changing the setting here would be saved by the next WriteConfig.
                 LoadedHook = false;
                 return;
             }

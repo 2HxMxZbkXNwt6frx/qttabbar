@@ -160,9 +160,11 @@ namespace QTTabBarLib.Interop {
                 }
             }
             finally {
-                if(pDataObj != null) {
+                // Only the reference this call added: the RCW is shared with a drag source in this
+                // apartment (ShellMethods.DoDragDrop), which still uses and releases it.
+                if(pDataObj != null && Marshal.IsComObject(pDataObj)) {
                     QTUtility2.log("ReleaseComObject pDataObj");
-                    Marshal.FinalReleaseComObject(pDataObj);
+                    Marshal.ReleaseComObject(pDataObj);
                 }
             }
             return 0;
@@ -203,9 +205,10 @@ namespace QTTabBarLib.Interop {
                 }
             }
             finally {
-                if(pDataObj != null) {
+                // Only the reference this call added (see DragDrop).
+                if(pDataObj != null && Marshal.IsComObject(pDataObj)) {
                     QTUtility2.log("ReleaseComObject pDataObj");
-                    Marshal.FinalReleaseComObject(pDataObj);
+                    Marshal.ReleaseComObject(pDataObj);
                 }
             }
         Label_00A0:

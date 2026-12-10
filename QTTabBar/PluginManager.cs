@@ -116,7 +116,28 @@ namespace QTTabBarLib {
              */
 
             if (lists.Count > 0) {
-                PluginManager.SavePluginAssemblyPaths(lists);
+                // Merge: keep the paths the user added in Options > Plugins, add only missing defaults.
+                List<string> merged = new List<string>();
+                using(RegistryKey key = Registry.CurrentUser.CreateSubKey(RegConst.Root + @"Plugins\Paths")) {
+                    if(key != null) {
+                        foreach(string name in key.GetValueNames()) {
+                            string path = key.GetValue(name, string.Empty) as string;
+                            if(!string.IsNullOrEmpty(path) && !merged.Contains(path, StringComparer.OrdinalIgnoreCase)) {
+                                merged.Add(path);
+                            }
+                        }
+                    }
+                }
+                bool changed = false;
+                foreach(string plugin in lists) {
+                    if(!merged.Contains(plugin, StringComparer.OrdinalIgnoreCase)) {
+                        merged.Add(plugin);
+                        changed = true;
+                    }
+                }
+                if(changed) {
+                    PluginManager.SavePluginAssemblyPaths(merged);
+                }
             }
         }
 
@@ -189,23 +210,18 @@ StackTrace ---
    дк System.Collections.Generic.List`1..ctor(IEnumerable`1 collection)
    дк System.Linq.Enumerable.ToList[TSource](IEnumerable`1 source)
  */
-            var pluginAssemblies = ReadAssemblyPaths().Select(path => {
+            // Materialize once and drop DLLs that failed to load (LoadAssembly returns null).
+            List<PluginAssembly> asmsToRefresh = ReadAssemblyPaths().Select(path => {
                 PluginAssembly asm;
                 if(!GetAssembly(path, out asm)) return LoadAssembly(path);
-                foreach(PluginInformation info in asm.PluginInformations
-                            .Where(info
-                                => enabled.Contains(info.PluginID) &&
-                                   File.Exists( info.Path )
-                                )
-                        ) {
-                    info.Enabled = true;
-                    asm.Enabled = true;
+                foreach(PluginInformation info in asm.PluginInformations) {
+                    info.Enabled = enabled.Contains(info.PluginID) && File.Exists( info.Path );
+                    if(info.Enabled) asm.Enabled = true;
                 }
                 return asm;
-            });
-            if (pluginAssemblies != null && pluginAssemblies.Count() > 0 )
+            }).Where(asm => asm != null).ToList();
+            if (asmsToRefresh.Count > 0 )
             {
-                List<PluginAssembly> asmsToRefresh = pluginAssemblies.ToList();
                 // Uninstall the currently installed Assemblies that aren't in the new list
                 foreach(PluginAssembly asm in PluginAssemblies.Except(asmsToRefresh).ToList()) {
                     UninstallPluginAssembly(asm);
@@ -236,7 +252,7 @@ StackTrace ---
             const string RegPath = RegConst.Root + @""; // TODO
             using(RegistryKey key = Registry.CurrentUser.CreateSubKey(RegPath + @"Plugins\Paths")) {
                 foreach(string str in key.GetValueNames()) {
-                    key.DeleteValue(str);
+                    key.DeleteValue(str, false);
                 }
                 int idx = 0;
                 foreach(string path in paths) {

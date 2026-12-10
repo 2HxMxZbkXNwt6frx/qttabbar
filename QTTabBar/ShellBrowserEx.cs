@@ -386,8 +386,14 @@ namespace QTTabBarLib {
                 using(IDLWrapper wrapper = GetShellPath()) {
                     if(wrapper != null && wrapper.Available && Directory.Exists(wrapper.Path)) folder = wrapper.Path;
                 }
-                HashSet<string> before = folder == null ? null
-                        : new HashSet<string>(Directory.GetDirectories(folder), StringComparer.OrdinalIgnoreCase);
+                HashSet<string> before = null;
+                // A listing that fails (a child path over MAX_PATH) only skips the rename, not the new folder.
+                try {
+                    if(folder != null) before = new HashSet<string>(Directory.GetDirectories(folder), StringComparer.OrdinalIgnoreCase);
+                }
+                catch(Exception e) {
+                    QTUtility2.MakeErrorLog(e, "ShellBrowserEx NewFolder");
+                }
                 const uint SVGIO_BACKGROUND = 0;
                 Guid iid = typeof(IContextMenu).GUID;
                 if((int)shellView.GetItemObject(SVGIO_BACKGROUND, ref iid, out obj) != 0) return;

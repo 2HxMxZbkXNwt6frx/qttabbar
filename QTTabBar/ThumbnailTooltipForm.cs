@@ -27,7 +27,6 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 using System.Windows.Forms;
-using System.Windows.Forms.Integration;
 using System.Windows.Forms.VisualStyles;
 using BandObjectLib;
 using MultiLanguage;
@@ -43,11 +42,13 @@ namespace QTTabBarLib {
         private bool fIsShownByKey;
         private ImageCacheStore imageCacheStore;
         private const string IOERROR_CANNOTACCESS = "  *Access Error!";
-        private static IOException ioException;
+        private static Exception ioException;
         private bool isShowing;
         private Label lblInfo;
         private Label lblText;
-        private List<string> lstPathFailedThumbnail;
+        // Paths whose preview failed, with the file's LastWriteTime and Length at that time.
+        // A file that has changed since (a copy that finished, an image saved again) is tried again.
+        private Dictionary<string, KeyValuePair<DateTime, long>> dicFailedThumbnail;
         private const int MAX_CACHE_LENGTH = 0x80;
         private const int MAX_TEXT_LENGTH = 0x400;
         public const int MAX_THUMBNAIL_HEIGHT = 0x4b0;
@@ -55,9 +56,6 @@ namespace QTTabBarLib {
         private int maxHeight = Config.Tips.PreviewMaxHeight;
         private int maxWidth = Config.Tips.PreviewMaxWidth;
         private PictureBox pictureBox1;
-        // Video preview player: a WPF MediaElement hosted in this borderless tooltip via ElementHost
-        private ElementHost videoHost;
-        private System.Windows.Controls.MediaElement videoPlayer;
         public event QEventHandler ThumbnailVisibleChanged;
        //  static readonly string BomMarkUtf8String = Encoding.UTF8.GetString(BomMarkUtf8);
 
@@ -106,12 +104,29 @@ namespace QTTabBarLib {
 
         public ThumbnailTooltipForm() {
             InitializeComponent();
-            lstPathFailedThumbnail = new List<string>();
+            dicFailedThumbnail = new Dictionary<string, KeyValuePair<DateTime, long>>(StringComparer.OrdinalIgnoreCase);
             imageCacheStore = new ImageCacheStore(0x80);
         }
 
         public void ClearCache() {
             imageCacheStore.Clear();
+            dicFailedThumbnail.Clear();
+        }
+
+        private bool HasFailedBefore(string path, FileInfo info) {
+            KeyValuePair<DateTime, long> failed;
+            if(!dicFailedThumbnail.TryGetValue(path, out failed)) {
+                return false;
+            }
+            if((failed.Key == info.LastWriteTime) && (failed.Value == info.Length)) {
+                return true;
+            }
+            dicFailedThumbnail.Remove(path);
+            return false;
+        }
+
+        private void RememberFailure(string path, FileInfo info) {
+            dicFailedThumbnail[path] = new KeyValuePair<DateTime, long>(info.LastWriteTime, info.Length);
         }
 
         private bool CreateThumbnail(string path, ref Size formSize) {
@@ -135,7 +150,7 @@ namespace QTTabBarLib {
                     maxHeight = Config.Tips.PreviewMaxHeight;
                     pictureBox1.Image = null;
                     imageCacheStore.Clear();
-                    lstPathFailedThumbnail.Clear();
+                    dicFailedThumbnail.Clear();
                 }
                 foreach(ImageData data2 in imageCacheStore) {
                     if(data2.Path.PathEquals(path)) {
@@ -157,12 +172,12 @@ namespace QTTabBarLib {
                     imageCacheStore.Remove(item);
                 }
                 if(!flag) {
+                    if(HasFailedBefore(path, info)) {
+                        return false;
+                    }
                     try {
                         ImageData data3;
                         if(!ExtIsDefaultImage(ext)) {
-                            if(lstPathFailedThumbnail.Contains(path)) {
-                                return false;
-                            }
                             thumbnail = true;
                             if(!QTUtility.IsXP) {
                                 data3 = LoadThumbnail(path, info.LastWriteTime, out empty, out sizeActual, out toolTipText, out fCached);
@@ -175,7 +190,7 @@ namespace QTTabBarLib {
                             data3 = LoadImageFile(path, info.LastWriteTime, out empty, out sizeActual);
                         }
                         if(data3 == null) {
-                            lstPathFailedThumbnail.Add(path);
+                            RememberFailure(path, info);
                             return false;
                         }
                         bitmap = data3.Bitmap;
@@ -183,6 +198,8 @@ namespace QTTabBarLib {
                     }
                     catch (Exception e)
                     {
+                        // Remember the failure so a bad file is not decoded again on every hover (until it changes).
+                        RememberFailure(path, info);
                         QTUtility2.MakeErrorLog(e, "CreateThumbnail");
                         return false;
                     }
@@ -397,16 +414,6 @@ namespace QTTabBarLib {
 
         private void InitializeComponent() {
             pictureBox1 = new PictureBox();
-            // Video preview: WPF MediaElement hosted via ElementHost, borderless and fills the preview area
-            videoPlayer = new System.Windows.Controls.MediaElement();
-            videoPlayer.LoadedBehavior = System.Windows.Controls.MediaState.Manual;
-            videoPlayer.UnloadedBehavior = System.Windows.Controls.MediaState.Manual;
-            videoPlayer.ScrubbingEnabled = true;
-            videoHost = new ElementHost();
-            videoHost.Dock = DockStyle.None;
-            videoHost.BackColor = Color.Black;
-            videoHost.Child = videoPlayer;
-            videoHost.Visible = false;
             lblText = new Label();
             lblInfo = new Label();
             ((ISupportInitialize)pictureBox1).BeginInit();
@@ -441,11 +448,6 @@ namespace QTTabBarLib {
             Controls.Add(lblText);
             Controls.Add(pictureBox1);
             Controls.Add(lblInfo);
-            Controls.Add(videoHost);
-            // Keep videoHost between pictureBox1 and lblInfo in the collection: WinForms
-            // docks controls in reverse collection order, so the bottom info bar must be
-            // added after the player to claim its strip before the player fills the rest.
-            Controls.SetChildIndex(videoHost, Controls.IndexOf(lblInfo));
             FormBorderStyle = FormBorderStyle.None;
             ShowInTaskbar = false;
             StartPosition = FormStartPosition.Manual;
@@ -486,6 +488,10 @@ namespace QTTabBarLib {
                         return new ImageData(new Bitmap(bitmap, width, height), null, path, dtLastWriteTime, sizeRaw, sizeActual);
                     }
                     sizeActual = sizeRaw;
+                    // Copy rather than re-encode: rasterized .emf/.wmf (RawFormat MemoryBmp) have no encoder.
+                    if(!ImageAnimator.CanAnimate(bitmap)) {
+                        return new ImageData(new Bitmap(bitmap), null, path, dtLastWriteTime, sizeRaw, sizeRaw);
+                    }
                     MemoryStream stream2 = new MemoryStream();
                     bitmap.Save(stream2, bitmap.RawFormat);
                     var imgObj2 =  new ImageData(new Bitmap(stream2), stream2, path, dtLastWriteTime, sizeRaw, sizeRaw);
@@ -642,7 +648,8 @@ namespace QTTabBarLib {
 
                     detechted = reader.CurrentEncoding;
                 }*/
-                using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read , count, FileOptions.Asynchronous))
+                // Share with writers too, so files another program is writing (logs) can still be previewed.
+                using (FileStream stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete, count, FileOptions.Asynchronous))
                 {
                     if (stream.Length < count)
                     {
@@ -655,7 +662,7 @@ namespace QTTabBarLib {
                     // detechted = detechBytes2(buffer, true);
                 }
             }
-            catch (IOException exception)
+            catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
             {
                 ioException = exception;
                 return "  *Access Error!";
@@ -1433,7 +1440,14 @@ namespace QTTabBarLib {
                             fCached = true;
                         }
                         if(ppvThumb.Detach(out ptr2) == 0) {
-                            Bitmap bmp = Image.FromHbitmap(ptr2);
+                            // Detach hands the HBITMAP to us; FromHbitmap copies it.
+                            Bitmap bmp;
+                            try {
+                                bmp = Image.FromHbitmap(ptr2);
+                            }
+                            finally {
+                                PInvoke.DeleteObject(ptr2);
+                            }
                             Size size = bmp.Size;
                             sizeRaw = sizeActual = size;
                             ImageData data = new ImageData(bmp, null, path, dtLastWriteTime, size, size);
@@ -1495,7 +1509,13 @@ namespace QTTabBarLib {
                         Size prgSize = new Size(Config.Tips.PreviewMaxWidth, Config.Tips.PreviewMaxHeight);
                         int pdwFlags = 0x60;
                         if(((image.GetLocation(pszPathBuffer, pszPathBuffer.Capacity, ref pdwPriority, ref prgSize, 0x18, ref pdwFlags) == 0) && (image.Extract(out ptr2) == 0)) && (ptr2 != IntPtr.Zero)) {
-                            Bitmap bmp = Image.FromHbitmap(ptr2);
+                            Bitmap bmp;
+                            try {
+                                bmp = Image.FromHbitmap(ptr2);
+                            }
+                            finally {
+                                PInvoke.DeleteObject(ptr2);
+                            }
                             Size size = bmp.Size;
                             sizeRaw = sizeActual = size;
                             ImageData data = new ImageData(bmp, null, path, dtLastWriteTime, size, size);

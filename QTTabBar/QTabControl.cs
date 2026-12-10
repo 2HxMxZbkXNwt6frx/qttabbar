@@ -33,6 +33,8 @@ namespace QTTabBarLib {
         private Bitmap bmpCloseBtn_Pressed;
         private Bitmap bmpFolIconBG;
         private Bitmap bmpLocked;
+        // ImageList.Images[key] copies the whole 32-bit global list into a new Bitmap on every call.
+        private readonly Dictionary<string, Image> tabIcons = new Dictionary<string, Image>(StringComparer.InvariantCultureIgnoreCase);
         private SolidBrush brshActive;
         private SolidBrush brshInactv;
         private Color[] colorSet;
@@ -243,11 +245,13 @@ namespace QTTabBarLib {
 
         public  void InitializeColors()
         {
+            // Nothing else rebuilds the palette, so after a light/dark switch it kept the old mode.
+            ShellColors.Refresh();
             if (QTUtility.InNightMode)
                 this.colorSet = new Color[5]
                 {
                     Config.Skin.TabTextActiveColor,
-                    Config.Skin.TabShadInactiveColor,
+                    Config.Skin.TabTextInactiveColor,
                     Config.Skin.TabTextActiveColor, // Config.TabHiliteColor,
                     ShellColors.TextShadow,
                     ShellColors.Default,
@@ -256,7 +260,7 @@ namespace QTTabBarLib {
                 this.colorSet = new Color[5]
                 {
                     Config.Skin.TabTextActiveColor,
-                    Config.Skin.TabShadInactiveColor,
+                    Config.Skin.TabTextInactiveColor,
                     Config.Skin.TabTextActiveColor, // Config.TabHiliteColor,
                     Config.Skin.TabShadActiveColor,
                     Config.Skin.TabShadInactiveColor
@@ -508,7 +512,12 @@ namespace QTTabBarLib {
                 }
                 else if((tabToSelect.TabBounds.X + iScrollWidth) > (Width - 0x24)) {
                     while((tabToSelect.TabBounds.Right + iScrollWidth) > Width) {
+                        int prevScrollWidth = iScrollWidth;
+                        int prevClickedCount = iScrollClickedCount;
                         OnUpDownClicked(true, true);
+                        if(iScrollWidth == prevScrollWidth && iScrollClickedCount == prevClickedCount) {
+                            break;  // cannot scroll further, e.g. the last tab is wider than the strip
+                        }
                     }
                 }
             }
@@ -567,6 +576,10 @@ namespace QTTabBarLib {
                 bmpFolIconBG.Dispose();
                 bmpFolIconBG = null;
             }
+            foreach(Image img in tabIcons.Values) {
+                img.Dispose();
+            }
+            tabIcons.Clear();
             if(fnt_Underline != null) {
                 fnt_Underline.Dispose();
                 fnt_Underline = null;
@@ -607,7 +620,6 @@ namespace QTTabBarLib {
             bool fSkinned = !fVisualStyle && tabImages != null;
             if (QTUtility.InNightMode && !fSkinned)
             {
-                rectBrush = new SolidBrush(Config.Skin.TabShadActiveColor);
                 // Color light = Color.FromArgb(242, 242, 242);
                 Color light = Color.FromArgb(122, 122, 122);
                 // Color defaultColor = ShellColors.Default;
@@ -779,7 +791,8 @@ namespace QTTabBarLib {
                                     Config.Skin.TabShadActiveColor : 
                                     Config.Skin.TabShadInactiveColor
                                     )*/
-                                QTUtility2.MakeModColor(selectedColor(fSelected))
+                                // night mode: a light halo would hide the light letter
+                                QTUtility.InNightMode ? ShellColors.Default : QTUtility2.MakeModColor(selectedColor(fSelected))
                         )
                    ) {
                 Rectangle rectangle2 = layoutRectangle;
@@ -804,6 +817,17 @@ namespace QTTabBarLib {
                 brush.Color = selectedColor(fSelected);
                 g.DrawString(str, fnt, brush, layoutRectangle);
             }
+        }
+
+        // Entries of ImageListGlobal are never removed or replaced, so a key's image stays valid.
+        private Image GetTabIcon(string key) {
+            Image img;
+            if(string.IsNullOrEmpty(key)) return null;
+            if(!tabIcons.TryGetValue(key, out img)) {
+                img = QTUtility.ImageListGlobal.Images[key];   // null while the key isn't loaded yet
+                if(img != null) tabIcons[key] = img;
+            }
+            return img;
         }
 
         // bug #43
@@ -863,7 +887,8 @@ namespace QTTabBarLib {
                 DrawBackground(g, bSelected, fHot, rctItem, baseTabItem.Edge, fVisualStyle, index);
                 int tabPosYHalfTabHeight = (rctItem.Height - 0x10) / 2; // Tab Y-axis distance, half of 10 pixels
                 // Check whether to use an image
-                if(fDrawFolderImg && QTUtility.ImageListGlobal.Images.ContainsKey(baseTabItem.ImageKey)) {
+                Image folderImg = fDrawFolderImg ? GetTabIcon(baseTabItem.ImageKey) : null;
+                if(folderImg != null) {
                     // Image width/height 0x10 -> 16
                     Rectangle imgRect = new Rectangle(
                         rctItem.X + (bSelected ? 7 : 5), 
@@ -883,7 +908,7 @@ namespace QTTabBarLib {
                         g.DrawImage(bmpFolIconBG, new Rectangle(imgRect.X - 2, imgRect.Y - 2, imgRect.Width + 4, imgRect.Height + 4));
                     }
 					// Draw the folder image
-                    g.DrawImage(QTUtility.ImageListGlobal.Images[baseTabItem.ImageKey], imgRect);
+                    g.DrawImage(folderImg, imgRect);
 					// Check whether to show the drive-letter icon
                     if(Config.Tabs.ShowDriveLetters) {
                         string pathInitial = baseTabItem.PathInitial;
@@ -1130,6 +1155,17 @@ namespace QTTabBarLib {
         // Ends a paint: keeps the background of the scrolling titles drawn in it, then draws them.
         private void FinishMarquee(Graphics g, Rectangle clip) {
             try {
+                // The paint drew over these: an area whose tab was drawn again comes back from
+                // marqueePending; the rest belong to tabs that moved or left the view. An area the
+                // control shrank away from is never in a paint's clip: drop it too.
+                Rectangle client = ClientRectangle;
+                for(int i = marqueeAreas.Count - 1; i >= 0; i--) {
+                    Rectangle b = marqueeAreas[i].Bounds;
+                    if(clip.IntersectsWith(b) || !client.IntersectsWith(b)) {
+                        marqueeAreas[i].Dispose();
+                        marqueeAreas.RemoveAt(i);
+                    }
+                }
                 foreach(MarqueeArea m in marqueePending) {
                     DropMarquee(m.Tab);
                     m.Clip = new Region(m.Area);
@@ -1242,9 +1278,10 @@ namespace QTTabBarLib {
         }
 
         // Moves the scrolling titles that are due to; stops when there are none (no long titles,
-        // the option is off, or the window is minimized).
+        // the option is off, or the window is minimized or hidden, e.g. to the tray).
         private void marqueeTimer_Tick(object sender, EventArgs e) {
-            if(marqueeAreas.Count == 0 || !Visible || !IsHandleCreated || PInvoke.IsIconic(PInvoke.GetAncestor(Handle, 2 /* GA_ROOT */))) {
+            if(marqueeAreas.Count == 0 || !Visible || !IsHandleCreated || !PInvoke.IsWindowVisible(Handle) ||
+                    PInvoke.IsIconic(PInvoke.GetAncestor(Handle, 2 /* GA_ROOT */))) {
                 marqueeTimer.Stop();
                 ClearMarquee();
                 return;
@@ -1280,6 +1317,13 @@ namespace QTTabBarLib {
                     g.SetClip(m.Clip, System.Drawing.Drawing2D.CombineMode.Replace);
                     g.DrawImage(m.Frame, m.Bounds);
                 }
+            }
+            catch(Exception exception) {
+                // Uncaught, this would reach WinForms' exception dialog inside Explorer.
+                QTUtility2.MakeErrorLog(exception, "marqueeTimer_Tick");
+                marqueeTimer.Stop();
+                ClearMarquee();
+                return;
             }
             finally {
                 if(g != null) g.Dispose();
@@ -1786,7 +1830,7 @@ namespace QTTabBarLib {
                         e.Graphics.FillRectangle(SystemBrushes.Control, new Rectangle(0, 0, 2, e.ClipRectangle.Height));
                     }
 
-                    if (fNeedPlusButton)
+                    if (fNeedPlusButton && tabPages.Count > 0)
                     {
                         DrawPlusButton(e.Graphics, GetItemRectangle(tabPages.Count - 1));
                     }
@@ -1834,6 +1878,8 @@ namespace QTTabBarLib {
             //g.DrawRectangle(blackPen, x, y, width, height);
             // Draw string to screen.
             g.DrawString(drawString, drawFont, drawBrush, newRect );
+            drawFont.Dispose();
+            drawBrush.Dispose();
         }
 
         private void OnPaint_MultipleRow(PaintEventArgs e) {
@@ -1905,6 +1951,7 @@ namespace QTTabBarLib {
                 else if(index < iSelectedIndex) {
                     iSelectedIndex--;
                 }
+                iToolTipIndex = -1;   // the next tab may now sit at the hovered index: show its tooltip
                 if(TabCountChanged != null) {
                     TabCountChanged(this, new QTabCancelEventArgs(tabPage, index, false, TabControlAction.Deselected));
                 }
@@ -2085,6 +2132,9 @@ namespace QTTabBarLib {
             fntSubText = DeriveFont(fntOwn, () => new Font(fntOwn.FontFamily, (sizeInPoints > 8.25f) ? (sizeInPoints - 0.75f) : sizeInPoints), "fntSubText");
             fntDriveLetter = DeriveFont(fntOwn, () => new Font(fntOwn.FontFamily, BandObject.ScaleFontSize(8.25f, dpiScale)), "fntDriveLetter");
             QTabItem.TabFont = fntOwn;
+            // The scrolling titles hold the old fonts: drop them; the next paint starts them again.
+            if(marqueeTimer != null) marqueeTimer.Stop();
+            ClearMarquee();
             foreach(Font f in old) {
                 if(f != null) f.Dispose();
             }

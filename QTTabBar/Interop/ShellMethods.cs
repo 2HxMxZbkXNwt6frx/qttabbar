@@ -560,6 +560,11 @@ namespace QTTabBarLib.Interop {
                 if((di.Attributes & FileAttributes.ReadOnly) == 0) {
                     return di;
                 }
+                // A folder shortcut holds only desktop.ini + target.lnk. Most read-only folders
+                // (Downloads, Documents...) have no target.lnk: don't list them on every hover.
+                if(!File.Exists(Path.Combine(di.FullName, "target.lnk"))) {
+                    return di;
+                }
                 FileInfo[] files = di.GetFiles();
                 if((files.Length != 2) || ((files[0].Name != "desktop.ini" || files[1].Name != "target.lnk") && (files[0].Name != "target.lnk" || files[1].Name != "desktop.ini"))) {
                     return di;
@@ -679,7 +684,7 @@ namespace QTTabBarLib.Interop {
                     DROPFILES structure = new DROPFILES();
                     structure.pFiles = Marshal.SizeOf(structure);
                     structure.fWide = true;
-                    IntPtr hMem = PInvoke.GlobalAlloc(0x42, (IntPtr)(Marshal.SizeOf(structure) + (str.Length * Marshal.SystemMaxDBCSCharSize)));
+                    IntPtr hMem = PInvoke.GlobalAlloc(0x42, (IntPtr)(Marshal.SizeOf(structure) + (str.Length * sizeof(char))));
                     if(hMem != IntPtr.Zero) {
                         IntPtr ptr = PInvoke.GlobalLock(hMem);
                         Marshal.StructureToPtr(structure, ptr, false);
@@ -768,12 +773,16 @@ namespace QTTabBarLib.Interop {
                 if(path.StartsWith(@"a:\", StringComparison.OrdinalIgnoreCase) || path.StartsWith(@"b:\", StringComparison.OrdinalIgnoreCase)) {
                     return false;
                 }
+                // No tips for network paths; check before any blocking I/O on the UI thread.
+                if(QTUtility.IsNetPath(path)) {
+                    return false;
+                }
                 if(!Directory.Exists(path)) {
                     if(!File.Exists(path) || !Path.GetExtension(path).PathEquals(".lnk")) {
                         return false;
                     }
                     path = GetLinkTargetPath(path);
-                    if(!Directory.Exists(path)) {
+                    if(QTUtility.IsNetPath(path) || !Directory.Exists(path)) {
                         return false;
                     }
                 }
@@ -784,7 +793,11 @@ namespace QTTabBarLib.Interop {
                     QTUtility.GetHiddenFileSettings(out fSearchHidden, out fSearchSystem);
                     bool flag4 = Config.Tips.SubDirTipsFiles;
                     path = targetIfFolderLink.FullName;
-                    using(FindFile file = new FindFile(path, fSearchHidden, fSearchSystem)) {
+                    if(QTUtility.IsNetPath(path)) {   // folder shortcut to a share
+                        return false;
+                    }
+                    // Probe mapped drives too: an assumed "has sub-folders" would show a button that opens nothing.
+                    using(FindFile file = new FindFile(path, fSearchHidden, fSearchSystem, true)) {
                         return (file.SubDirectoryExists() || (flag4 && file.SubFileExists()));
                     }
                 }

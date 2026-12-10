@@ -93,13 +93,13 @@ namespace QTTabBarLib {
         
         // TODO: almost all of these need to be either sync'd or removed.
         // TODO: we should store actual TabItems, not just strings.
-        internal static Dictionary<string, string> DisplayNameCacheDic = new Dictionary<string, string>();
+        internal static System.Collections.Concurrent.ConcurrentDictionary<string, string> DisplayNameCacheDic = new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
         internal static bool fExplorerPrevented;
         internal static bool fRestoreFolderTree;
         internal static bool fSingleClick;
         internal static int iIconUnderLineVal;
         internal static ImageList ImageListGlobal;
-        internal static Dictionary<string, byte[]> ITEMIDLIST_Dic_Session = new Dictionary<string, byte[]>();
+        internal static System.Collections.Concurrent.ConcurrentDictionary<string, byte[]> ITEMIDLIST_Dic_Session = new System.Collections.Concurrent.ConcurrentDictionary<string, byte[]>();
         internal static List<string> NoCapturePathsList = new List<string>();
         internal static string[] ResMain;
         internal static string[] ResMisc;
@@ -539,7 +539,8 @@ namespace QTTabBarLib {
                 stream.Read(buf, 0, 2048);
             }
             finally {
-                QTUtility2.Close(stream);
+                // Not QTUtility2.Close: its null check is inverted, so it never closes.
+                if(stream != null) stream.Close();
             }
 
             int offset = BitConverter.ToInt32(buf, c_PeHeaderOffset);
@@ -1132,9 +1133,15 @@ namespace QTTabBarLib {
         }
 
         public static void ValidateTextResources() {
-            ValidateTextResources(ref TextResourcesDic);
-            ResMain = TextResourcesDic["TabBar_Menu"];
-            ResMisc = TextResourcesDic["Misc_Strings"];
+            SetTextResources(TextResourcesDic);
+        }
+
+        // Validate into a local, then publish once: window threads read TextResourcesDic without a lock.
+        public static void SetTextResources(Dictionary<string, string[]> dict) {
+            ValidateTextResources(ref dict);
+            ResMain = dict["TabBar_Menu"];
+            ResMisc = dict["Misc_Strings"];
+            TextResourcesDic = dict;
             Resx.UpdateAll();
         }
     

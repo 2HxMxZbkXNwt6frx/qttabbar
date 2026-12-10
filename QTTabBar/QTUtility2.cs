@@ -379,7 +379,7 @@ namespace QTTabBarLib {
         }
 
         // private static DateTime dateTime ;
-        private static Dictionary<int, DateTime> dictTime = new Dictionary<int, DateTime>();
+        private static readonly Dictionary<int, DateTime> dictTime = new Dictionary<int, DateTime>();
         // Ignore some methods in logging
         private static string[] IGNORES = { "ReleaseComObject" };
         
@@ -429,7 +429,8 @@ namespace QTTabBarLib {
             var useTime = "";
             if (null != cThreadId)
             {
-                if (null != dictTime)
+                // Every Explorer window thread logs; a racing Dictionary insert can corrupt it.
+                lock (dictTime)
                 {
                     if (!dictTime.ContainsKey(cThreadId))
                     {
@@ -441,10 +442,6 @@ namespace QTTabBarLib {
                         useTime = "" + ((DateTime.Now - oldTime).TotalMilliseconds) + "ms";
                         dictTime[cThreadId] = DateTime.Now;
                     }
-                }
-                else
-                {
-                    dictTime[cThreadId] = DateTime.Now;
                 }
             }
 
@@ -1022,6 +1019,21 @@ namespace QTTabBarLib {
                 QTUtility.SoundPlay();
             }
             return "";
+        }
+
+        // "+" button: 1 = file, 2 = folder, 0 = neither, ClipboardProbeTimedOut = the network probe took too long.
+        // An offline UNC / mapped-drive path blocks File.Exists for the SMB timeout, so network paths are probed off
+        // the UI thread with a short wait. The callers treat a timeout like "neither" and open the default location,
+        // which is what a user with a sleeping server wants right away.
+        internal const int ClipboardProbeTimedOut = -1;
+
+        internal static int ProbeClipboardPath(string path) {
+            Func<int> probe = () => File.Exists(path) ? 1 : Directory.Exists(path) ? 2 : 0;
+            // "//nas/share" is UNC as well (.NET turns it into \\nas\share), but IsNetworkPath misses it.
+            bool unc = path.Length > 1 && (path[0] == '\\' || path[0] == '/') && (path[1] == '\\' || path[1] == '/');
+            if(!unc && !IsNetworkPath(path)) return probe();
+            System.Threading.Tasks.Task<int> task = System.Threading.Tasks.Task.Run(probe);
+            return task.Wait(1500) ? task.Result : ClipboardProbeTimedOut;
         }
         // Join a string using a separator
         public static string StringJoin<T>(this IEnumerable<T> list, string separator) {

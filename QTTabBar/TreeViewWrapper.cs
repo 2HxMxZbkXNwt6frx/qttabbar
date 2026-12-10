@@ -43,6 +43,7 @@ namespace QTTabBarLib {
 
         private bool HandleClick(Point pt, Keys modifierKeys, bool middle) {
             QTUtility2.log("TreeViewWrapper HandleClick");
+            if(treeControl == null || TreeViewClicked == null) return false;
             IShellItem item = null;
             try {
                 TVHITTESTINFO structure = new TVHITTESTINFO { pt = pt };
@@ -130,6 +131,10 @@ namespace QTTabBarLib {
 
         public void Dispose() {
             if(fDisposed) return;
+            // Win11 native tabs: the tree can outlive this wrapper. Stop handling its messages
+            // (the override only clears MessageCaptured, see NativeWindowController).
+            treeController.ReleaseHandle();
+            parentController.ReleaseHandle();
             if(treeControl != null) {
                 QTUtility2.log("ReleaseComObject treeControl");
                 Marshal.ReleaseComObject(treeControl);

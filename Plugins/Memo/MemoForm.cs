@@ -46,6 +46,7 @@ namespace QuizoPlugins {
         private Memo owner;
         private ToolStripMenuItem pasteToolStripMenuItem;
         private static string PATH_DAT = (Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) + @"\Quizo\QTTabBar\1.0.9\memo.dat");
+        private static readonly object dbLock = new object();
         private RichTextBox richTextBox1;
         private Dictionary<string, string> rtfDic;
         private ToolStripMenuItem searchToolStripMenuItem;
@@ -217,15 +218,35 @@ namespace QuizoPlugins {
         }
 
         private void FixCurrent() {
-            if(richTextBox1.TextLength > 0) {
-                rtfDic[currentPath] = richTextBox1.Rtf;
-                txtDic[currentPath] = richTextBox1.Text;
+            // Every window has its own MemoForm: reload memo.dat and change only the current
+            // key, so this window's stale copy does not erase memos saved from other windows.
+            lock(dbLock) {
+                ReloadDictionaries();
+                if(richTextBox1.TextLength > 0) {
+                    rtfDic[currentPath] = richTextBox1.Rtf;
+                    txtDic[currentPath] = richTextBox1.Text;
+                }
+                else {
+                    rtfDic.Remove(currentPath);
+                    txtDic.Remove(currentPath);
+                }
+                SaveDB();
             }
-            else {
-                rtfDic.Remove(currentPath);
-                txtDic.Remove(currentPath);
+        }
+
+        private void ReloadDictionaries() {
+            if(!File.Exists(PATH_DAT)) return;
+            try {
+                using(FileStream stream = new FileStream(PATH_DAT, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                    MemoStore store = (MemoStore)new BinaryFormatter().Deserialize(stream);
+                    if(store.Dictionary != null && store.TxtDictionary != null) {
+                        rtfDic = store.Dictionary;
+                        txtDic = store.TxtDictionary;
+                    }
+                }
             }
-            SaveDB();
+            catch(Exception) {
+            }
         }
 
         public void GiveFocus() {
@@ -369,7 +390,7 @@ namespace QuizoPlugins {
         private void LoadDB() {
             if(File.Exists(PATH_DAT)) {
                 try {
-                    using(FileStream stream = new FileStream(PATH_DAT, FileMode.Open)) {
+                    using(FileStream stream = new FileStream(PATH_DAT, FileMode.Open, FileAccess.Read, FileShare.Read)) {
                         BinaryFormatter formatter = new BinaryFormatter();
                         MemoStore store = (MemoStore)formatter.Deserialize(stream);
 

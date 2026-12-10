@@ -120,7 +120,8 @@ namespace QTTabBarLib {
         private NativeWindowController travelBtnController;
         
         
-        private TreeViewWrapper treeViewWrapper;
+        // Win11 native tabs each have their own navigation tree: one wrapper per live tree.
+        private readonly Dictionary<IntPtr, TreeViewWrapper> treeViewWrappers = new Dictionary<IntPtr, TreeViewWrapper>();
             /*// Add to group
         private ToolStripMenuItem tsmiAddToGroup;
         private ToolStripMenuItem tsmiBrowseFolder;
@@ -284,6 +285,7 @@ namespace QTTabBarLib {
 				string nowDateStr = DateTime.Now.ToString();
 				string installDateString = nowDateStr;
 				DateTime installDate = DateTime.Now;
+				bool fHasInstallDate = false;
 
 				using(RegistryKey key = Registry.LocalMachine.OpenSubKey(RegConst.Root, false)) {
 					string value = key == null ? null : key.GetValue("InstallDate") as string;
@@ -293,6 +295,7 @@ namespace QTTabBarLib {
 					}
 					else {
 						installDateString = value;
+						fHasInstallDate = true;
 					}
 				}
 
@@ -304,8 +307,10 @@ namespace QTTabBarLib {
 						fIsFirstLoad = true;
 						key2.SetValue("ActivationDate", installDateString);
 					}
-					else {
-						fIsFirstLoad = installDate.CompareTo(lastActivation) >= 0;
+					// Without a usable HKLM InstallDate only the very first load (no ActivationDate) counts.
+					else if(fHasInstallDate) {
+						// Strictly later: ActivationDate holds this same string after the first load.
+						fIsFirstLoad = installDate.CompareTo(lastActivation) > 0;
 						if(fIsFirstLoad) {
 							key2.SetValue("ActivationDate", installDateString);
 						}
@@ -477,11 +482,18 @@ namespace QTTabBarLib {
 		// TODO: Kill this. async callback fired when the directory-tree operation completes
         private void AsyncComplete_FolderTree(IAsyncResult ar) {
             AsyncResult result = (AsyncResult)ar;
-		    // End the async operation
-            ((WaitTimeoutCallback)result.AsyncDelegate).EndInvoke(ar);
-		    // If the window handle exists, call back on the UI thread
-            if(IsHandleCreated) {
-                Invoke(new FormMethodInvoker(CallbackFolderTree), new object[] { result.AsyncState });
+            // Runs on a thread-pool thread, where an unhandled exception ends explorer.exe:
+            // the handle can go (window closing) between the check and the Invoke.
+            try {
+		        // End the async operation
+                ((WaitTimeoutCallback)result.AsyncDelegate).EndInvoke(ar);
+		        // If the window handle exists, call back on the UI thread
+                if(IsHandleCreated) {
+                    Invoke(new FormMethodInvoker(CallbackFolderTree), new object[] { result.AsyncState });
+                }
+            }
+            catch(Exception ex) {
+                QTUtility2.MakeErrorLog(ex, "AsyncComplete_FolderTree");
             }
         }
 
@@ -574,11 +586,13 @@ namespace QTTabBarLib {
                                         if(hwnd != IntPtr.Zero) {
                                             INameSpaceTreeControl control = obj as INameSpaceTreeControl;
                                             if(control != null) {
-                                                if(treeViewWrapper != null) {
-                                                    treeViewWrapper.Dispose();
+                                                foreach(IntPtr h in treeViewWrappers.Keys.Where(k => k == hwnd || !PInvoke.IsWindow(k)).ToList()) {
+                                                    treeViewWrappers[h].Dispose();
+                                                    treeViewWrappers.Remove(h);
                                                 }
-                                                treeViewWrapper = new TreeViewWrapper(hwnd, control);
+                                                TreeViewWrapper treeViewWrapper = new TreeViewWrapper(hwnd, control);
                                                 treeViewWrapper.TreeViewClicked += FolderLinkClicked;
+                                                treeViewWrappers[hwnd] = treeViewWrapper;
                                                 QTUtility2.log("CallbackGetMsgProc regedit TreeViewClicked");
                                                 obj = null; // Release the object only if we didn't get this far.
                                             }
@@ -1136,9 +1150,13 @@ namespace QTTabBarLib {
                 string[] list = (from QTabItem item2 in tabControl1.TabPages
                                  where item2.TabLocked
                                  select item2.CurrentPath).ToArray();
-                if(treeViewWrapper != null) {
+                foreach(TreeViewWrapper treeViewWrapper in treeViewWrappers.Values) {
                     treeViewWrapper.Dispose();
-                    treeViewWrapper = null;
+                }
+                treeViewWrappers.Clear();
+                if(breadcrumbBar != null) {
+                    breadcrumbBar.Dispose();
+                    breadcrumbBar = null;
                 }
                 if(listViewManager != null) {
                     listViewManager.Dispose();
@@ -1190,8 +1208,10 @@ namespace QTTabBarLib {
                         if(Config.Misc.KeepHistory) {
                             foreach(QTabItem item in tabControl1.TabPages) {
                                 // If Invoke or BeginInvoke is called on the control before its window handle has been created.
-                                AddToHistory(item);
+                                AddToHistory(item, true);
                             }
+                            // One button-bar sync for all the tabs.
+                            InstanceManager.ButtonBarBroadcast(bbar => bbar.RefreshButtons(), true);
                             QTUtility.SaveRecentlyClosed(key);
                         }
                         if(Config.Misc.KeepRecentFiles) {
@@ -1211,7 +1231,7 @@ namespace QTTabBarLib {
                             QTUtility2.WriteRegBinary(list, "TabsLocked", key);
                         }
 
-                        InstanceManager.UnmarkTabBarWindow(ExplorerHandle);
+                        InstanceManager.UnmarkTabBarWindow(ExplorerHandle, Handle);
                         InstanceManager.UnregisterTabBar();
                         if(0x80000 != ((int)PInvoke.Ptr_OP_AND(PInvoke.GetWindowLongPtr(ExplorerHandle, -20), 0x80000))) {
                             QTUtility.WindowAlpha = 0xff;
@@ -1250,7 +1270,8 @@ namespace QTTabBarLib {
                         dropTargetWrapper.Dispose();
                         dropTargetWrapper = null;
                     }
-                    OptionsDialog.ForceClose();
+                    // One dialog per process: closing just any window would cancel edits made from another.
+                    if(!InstanceManager.HasLocalTabBars()) OptionsDialog.ForceClose();
                     if(tabSwitcher != null) {
                         tabSwitcher.Dispose();
                         tabSwitcher = null;
@@ -1379,7 +1400,7 @@ namespace QTTabBarLib {
             while(tsmiExecuted.DropDownItems.Count > 0) {
                 tsmiExecuted.DropDownItems[0].Dispose();
             }
-            List<ToolStripItem> list = MenuUtility.CreateRecentFilesItems(menuitemExecuted_DropDownItemClicked, menuitemExecuted_ItemRightClicked);
+            List<ToolStripItem> list = MenuUtility.CreateRecentFilesItems(menuitemExecuted_DropDownItemClicked, menuitemExecuted_ItemRightClicked, Handle);
             if(list.Count > 0) {
                 tsmiExecuted.DropDown.SuspendLayout();
                 tsmiExecuted.DropDownItems.AddRange(list.ToArray());
@@ -1466,10 +1487,11 @@ namespace QTTabBarLib {
                     CloneTabButton(ContextMenuedTab, null, true, -1);
                 }
                 else if(e.ClickedItem == tsmiCreateWindow) {
+                    bool fOpened;
                     using(IDLWrapper wrapper = new IDLWrapper(ContextMenuedTab.CurrentIDL)) {
-                        OpenNewWindow(wrapper);
+                        fOpened = OpenNewWindow(wrapper);
                     }
-                    if(/*!Config.KeepOnSeparate != */ ((ModifierKeys & Keys.Shift) != Keys.None)) {
+                    if(fOpened && /*!Config.KeepOnSeparate != */ ((ModifierKeys & Keys.Shift) != Keys.None)) {
                         CloseTab(ContextMenuedTab);
                     }
                 }
@@ -1633,7 +1655,11 @@ namespace QTTabBarLib {
             if(branches.Count > 0) {
                 ToolStripMenuItem item2 = new ToolStripMenuItem(QTUtility.ResMain[0x18]);
                 item2.Tag = item;
-                item2.DropDown = new DropDownMenuBase(container, true, true);
+                DropDownMenuBase ddmBranch = new DropDownMenuBase(container, true, true);
+                item2.DropDown = ddmBranch;
+                // An assigned DropDown is not disposed with its item: it would stay in the
+                // container (and on the static renderer event) until the window closes.
+                item2.Disposed += (sender, e) => ddmBranch.Dispose();
                 item2.DropDown.ImageList = QTUtility.ImageListGlobal;
                 item2.DropDownItemClicked += itemClickedEvent;
                 int index = -1;
@@ -1655,6 +1681,9 @@ namespace QTTabBarLib {
                     list.Add(new ToolStripSeparator());
                     list.Add(item2);
                 }
+                else {
+                    item2.Dispose();
+                }
             }
             return list;
         }
@@ -1672,6 +1701,11 @@ namespace QTTabBarLib {
                     }
                     catch {
                         cursor = Cursors.Default;
+                    }
+                    finally {
+                        // CreateIconIndirect copies the bitmaps; GetHbitmap's handles are ours to delete.
+                        PInvoke.DeleteObject(piconinfo.hbmColor);
+                        PInvoke.DeleteObject(piconinfo.hbmMask);
                     }
                 }
             }
@@ -1745,12 +1779,17 @@ namespace QTTabBarLib {
         }
         
         // Create a new tab page
-        private QTabItem CreateNewTab(IDLWrapper idlw) {
+        private QTabItem CreateNewTab(IDLWrapper idlw, bool fAppend = false) {
             string path = idlw.Path;
             QTabItem tab = new QTabItem(QTUtility2.MakePathDisplayText(path, false), path, tabControl1);
             tab.NavigatedTo(path, idlw.IDL, -1, false);
             tab.ToolTipText = QTUtility2.MakePathDisplayText(path, true);
-            AddInsertTab(tab);
+            if(fAppend) {
+                tabControl1.TabPages.Add(tab);
+            }
+            else {
+                AddInsertTab(tab);
+            }
             return tab;
         }
 
@@ -1856,8 +1895,8 @@ namespace QTTabBarLib {
         // ListView_SelectionChanged, which some views never raise (an empty folder, a slow view):
         // such a window stayed open with an empty tab bar. Close it shortly after it has navigated
         // as well; whichever comes first wins.
-        private void ScheduleCapturedWindowClose() {
-            Timer timer = new Timer { Interval = 700 };
+        private void ScheduleCapturedWindowClose(int interval = 700) {
+            Timer timer = new Timer { Interval = interval };
             timer.Tick += (sender, args) => {
                 timer.Stop();
                 timer.Dispose();
@@ -2003,10 +2042,14 @@ namespace QTTabBarLib {
                 case BindAction.TearOffCurrent: //
                 case BindAction.TearOffTab:
                     if(tabControl1.TabCount > 1) {
+                        bool fOpened;
                         using(IDLWrapper wrapper = new IDLWrapper(tab.CurrentIDL)) {
-                            OpenNewWindow(wrapper);
+                            fOpened = OpenNewWindow(wrapper);
                         }
-                        CloseTab(tab);
+                        // Keep the tab when no window opened (folder gone, drive not ready).
+                        if(fOpened) {
+                            CloseTab(tab);
+                        }
                     }
                     break;
 
@@ -2384,12 +2427,12 @@ namespace QTTabBarLib {
             }
             finally
             {
-                if (ShellBrowser.GetIShellBrowser() != null)
+                // Release only the view: the IShellBrowser RCW is shared by the whole window.
+                if (shellView != null)
                 {
-                    QTUtility2.log("ReleaseComObject ShellBrowser.GetIShellBrowser()");
-                    Marshal.ReleaseComObject(ShellBrowser.GetIShellBrowser());
+                    QTUtility2.log("ReleaseComObject shellView");
+                    Marshal.ReleaseComObject(shellView);
                 }
-                    
 
                 if (pIDL != IntPtr.Zero)
                     Marshal.FreeCoTaskMem(pIDL);
@@ -2423,16 +2466,18 @@ namespace QTTabBarLib {
 
         private void cmdPath(string currentPath)
         {
-            System.Diagnostics.Process process = new System.Diagnostics.Process();
-            process.StartInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Normal;
-            process.StartInfo.FileName = "cmd.exe";
-            process.StartInfo.Arguments = "/k cd " + currentPath;
-            process.StartInfo.WorkingDirectory = currentPath;
-            process.Start();
+            using (System.Diagnostics.Process process = new System.Diagnostics.Process()) {
+                process.StartInfo.WindowStyle = System.Diagnostics.ProcessWindowStyle.Normal;
+                process.StartInfo.FileName = "cmd.exe";
+                // Quoted: '"' cannot occur in a Windows path, and inside quotes cmd takes & ^ ( ) | < > literally.
+                process.StartInfo.Arguments = "/k cd /d \"" + currentPath + "\"";
+                process.StartInfo.WorkingDirectory = currentPath;
+                process.Start();
 
-            ShowWindowAsync(process.MainWindowHandle, WS_SHOWNORMAL); //Show the window
-            SetForegroundWindow(process.MainWindowHandle);            //Bring to the foreground
-            SetFocus(process.MainWindowHandle);
+                ShowWindowAsync(process.MainWindowHandle, WS_SHOWNORMAL); //Show the window
+                SetForegroundWindow(process.MainWindowHandle);            //Bring to the foreground
+                SetFocus(process.MainWindowHandle);
+            }
         }
 
         /************************************************************************/
@@ -2623,7 +2668,8 @@ namespace QTTabBarLib {
                     }
                     using(IDLWrapper wrapper = new IDLWrapper(tpath)) {
                         if(wrapper.Available) {
-                            CreateNewTab(wrapper);
+                            // Appended in the given order, whatever the new-tab position: ownIndex relies on it.
+                            CreateNewTab(wrapper, true);
                             created++;
                         }
                     }
@@ -2768,7 +2814,8 @@ namespace QTTabBarLib {
                         // (ExplorerHandle != PInvoke.GetForegroundWindow())) || Explorer.Busy
                         fHideExplorer = true;
                         
-                        if (mCmdType == 3 || !Config.Window.CaptureWeChatSelection)
+                        // Only a factory window (type 2) waits for the selection to hand it on.
+                        if (mCmdType != 2 || !Config.Window.CaptureWeChatSelection)
                         {
                             QTUtility2.log("Close Explorer Explorer.Quit");
                             Explorer.Quit();
@@ -3164,6 +3211,12 @@ namespace QTTabBarLib {
                     Explorer.Quit();
                     WindowUtils.HideExplorer(ExplorerHandle);
                     ScheduleCapturedWindowClose();
+                }
+                else if (mCmdType == 2 && Config.Window.CaptureWeChatSelection)
+                {
+                    // SelectionChanged never comes in an empty folder: close anyway once the
+                    // target's Wait4Select (about 9 s) has had its chance.
+                    ScheduleCapturedWindowClose(10000);
                 }
             }
             else {
@@ -3945,8 +3998,9 @@ namespace QTTabBarLib {
                 if(!Config.Mouse.ItemActions.TryGetValue(QTUtility.MakeMouseChord(MouseChord.Middle, modKeys), out action)) {
                     action = modKeys == Keys.Control ? BindAction.ItemOpenInNewTabNoSel : BindAction.ItemOpenInNewTab;
                 }
+                // No NavigatedByCode here: most of these never navigate this window, and the flag would
+                // then swallow the next user navigation. Selecting the new tab sets it when it navigates.
                 if(action == BindAction.ItemOpenInNewTab || action == BindAction.ItemOpenInNewTabNoSel || action == BindAction.ItemOpenInNewWindow) {
-                    NavigatedByCode = true;
                     fNowTravelByTree = false;   // would open an extra tab
                 }
                 DoBindAction(action, false, null, wrapper);
@@ -3961,6 +4015,9 @@ namespace QTTabBarLib {
 
         // The Explorer frame (CabinetWClass) of this tab bar.
         internal IntPtr ExplorerFrame { get { return ExplorerHandle; } }
+
+        // Whether this bar may carry the frame's mark (see InitializeOpenedWindow). Plain fields: safe from another thread.
+        internal bool CanMarkFrame { get { return IsShown && IsTabBarDocked && !fControlPanelWindow && !fNowQuitting; } }
 
         [Flags]
         public enum ProcessAccessFlags : uint
@@ -4126,7 +4183,10 @@ namespace QTTabBarLib {
                         if((modifierKeys == (Keys.Control | Keys.Shift)) || !flag) {
                             foreach(QTabItem item2 in tabControl1.TabPages) {
                                 closingPaths.Add(item2.CurrentPath);
-                                AddToHistory(item2);
+                                AddToHistory(item2, true);
+                            }
+                            if(Config.Misc.KeepHistory) {
+                                InstanceManager.ButtonBarBroadcast(bbar => bbar.RefreshButtons(), false);
                             }
                             SaveClosingTabs(closingPaths);
                             return false;
@@ -4326,7 +4386,8 @@ namespace QTTabBarLib {
                 int idx = Array.IndexOf(pair.Value, imkey);
                 if(idx == -1) continue;
                 Plugin plugin;
-                if(!pluginServer.TryGetPlugin(pair.Key, out plugin)) return false;
+                // Saved keys of disabled plugins are kept; they must not block the checks below.
+                if(!pluginServer.TryGetPlugin(pair.Key, out plugin)) continue;
                 try {
                     plugin.Instance.OnShortcutKeyPressed(idx);
                 }
@@ -4485,7 +4546,9 @@ namespace QTTabBarLib {
                                         foreach(DirectoryInfo info2 in directories) {
                                             if(info2.Name != "System Volume Information") {
                                                 using(IDLWrapper wrapper2 = new IDLWrapper(info2.FullName)) {
-                                                    if(wrapper2.Available && (!wrapper2.IsLink || Directory.Exists(ShellMethods.GetLinkTargetPath(info2.FullName)))) {
+                                                    // Not GetLinkTargetPath: a folder shortcut is a directory, and reading
+                                                    // a directory as a .lnk file fails. IsLinkToDeadFolder handles both.
+                                                    if(wrapper2.Available && !wrapper2.IsLinkToDeadFolder) {
                                                         // MessageBox.Show("Open New Tab");
                                                         OpenNewTab(wrapper2, true);
                                                     }
@@ -5085,12 +5148,12 @@ namespace QTTabBarLib {
                     timerSelectionChanged = new Timer(components);
                     timerSelectionChanged.Interval = 250;
                     timerSelectionChanged.Tick += timerSelectionChanged_Tick;
-                    timerSelectionChanged.Enabled = true; // moved by indiff
                 }
                 else {
                     timerSelectionChanged.Enabled = false;
                 }
-                // timerSelectionChanged.Enabled = true;
+                // Restart the debounce on every change: the tick disables the timer.
+                timerSelectionChanged.Enabled = true;
             }
 
             // Get the selected file's name
@@ -5899,7 +5962,7 @@ namespace QTTabBarLib {
                             if(!wrapper.Available) continue;
                             if(wrapper.IsLink) {  // Shortcut directory
                                 if(wrapper.IsLinkToDeadFolder) continue;
-                                using(IDLWrapper idlwTarget = new IDLWrapper(ShellMethods.GetLinkTargetIDL(path))) {
+                                using(IDLWrapper idlwTarget = wrapper.ResolveTargetIfLink()) {
                                     if(idlwTarget.IsFolder && idlwTarget.IsReadyIfDrive) {
                                         IDLWrapper idlwToNavigate = wrapper.IsFolder ? wrapper : idlwTarget;
                                         if(fCtrl) {
@@ -5975,7 +6038,6 @@ namespace QTTabBarLib {
                 return;
             }
 
-            NowTabsAddingRemoving = true;
             bool flag = false;
             string str4 = null;
             int num = 0;
@@ -5996,6 +6058,7 @@ namespace QTTabBarLib {
             }
             g = GroupsManager.GetGroup(groupName);
             if (g != null && g.Paths.Count != 0) {
+                NowTabsAddingRemoving = true;
                 try {
                     tabControl1.SetRedraw(false);
                     var gpaths =
@@ -6044,6 +6107,7 @@ namespace QTTabBarLib {
                         tabControl1.SelectTab(tabPage);
                     }
                 } finally {
+                    NowTabsAddingRemoving = false;
                     tabControl1.SetRedraw(true);
                 }
                 TryCallButtonBar(bbar => bbar.RefreshButtons());
@@ -6278,7 +6342,7 @@ namespace QTTabBarLib {
                     break;
 
                 case QTButtonBar.BII_NAVIGATION_FWRD: // Navigate forward
-                    NavigateCurrentTab(true);
+                    NavigateCurrentTab(false);
                     break;
 
                 case QTButtonBar.BII_NEWWINDOW:// New window
@@ -6597,7 +6661,8 @@ namespace QTTabBarLib {
                                     {
                                         // Only restore locked ones, indiff
                                         QTabItem item4 = CreateStartupTab(str2, network);
-                                        if (item4 != null) item4.TabLocked = true;
+                                        if(item4 == null && MayOpenLater(str2)) item4 = CreateUnresolvedTab(str2);
+                                        if(item4 != null) item4.TabLocked = true;
                                     }
                                 }
                                 fNowRestoring = true;
@@ -6618,7 +6683,9 @@ namespace QTTabBarLib {
                                     }
                                     else {
                                         QTabItem item4 = CreateStartupTab(str2, network);
-                                        if(item4 != null && StaticReg.LockedTabsToRestoreList.Contains(str2)) {
+                                        bool locked = StaticReg.LockedTabsToRestoreList.Contains(str2);
+                                        if(item4 == null && locked && MayOpenLater(str2)) item4 = CreateUnresolvedTab(str2);
+                                        if(item4 != null && locked) {
                                             item4.TabLocked = true;
                                         }
                                     }
@@ -6679,13 +6746,7 @@ namespace QTTabBarLib {
         private QTabItem CreateStartupTab(string path, Dictionary<string, NetworkLookup> network) {
             NetworkLookup lookup;
             if(network.TryGetValue(path, out lookup)) {
-                if(!lookup.Done) {
-                    QTabItem tab = new QTabItem(QTUtility2.MakePathDisplayText(path, false), string.Empty, tabControl1);
-                    tab.SetUnresolvedLocation(path);
-                    tab.ToolTipText = QTUtility2.MakePathDisplayText(path, true);
-                    AddInsertTab(tab);
-                    return tab;
-                }
+                if(!lookup.Done) return CreateUnresolvedTab(path);
                 if(lookup.Idl == null) return null;
                 using(IDLWrapper wrapper = new IDLWrapper(lookup.Idl, false)) {
                     return wrapper.Available ? CreateNewTab(wrapper) : null;
@@ -6696,8 +6757,34 @@ namespace QTTabBarLib {
             }
         }
         
+        // A start-up tab whose folder is not looked up now: kept as an unresolved tab, so a locked one
+        // stays in the locked list saved at close.
+        private QTabItem CreateUnresolvedTab(string path) {
+            QTabItem tab = new QTabItem(QTUtility2.MakePathDisplayText(path, false), string.Empty, tabControl1);
+            tab.SetUnresolvedLocation(path);
+            tab.ToolTipText = QTUtility2.MakePathDisplayText(path, true);
+            AddInsertTab(tab);
+            return tab;
+        }
 
-       
+        // Whether a start-up folder that does not open now may open later: a network folder (server
+        // asleep, VPN down) or one on a drive that is not ready (USB disk unplugged). A folder gone
+        // from a ready drive, or a location that exists only in the session that made it (search
+        // results, "*?*?*"), never will: such locked entries are dropped, as before.
+        private static bool MayOpenLater(string path) {
+            if(string.IsNullOrEmpty(path) || path.Contains("*?*?*")) return false;
+            if(QTUtility2.IsNetworkPath(path)) return true;
+            try {
+                if(path.Length < 3 || path[1] != ':' || !Path.IsPathRooted(path)) return false;
+                return !new DriveInfo(Path.GetPathRoot(path)).IsReady;
+            }
+            catch {
+                return false;
+            }
+        }
+
+
+
 
         protected override bool ShouldHaveBreak() {
             bool breakBar = true;
@@ -6858,7 +6945,7 @@ namespace QTTabBarLib {
 
         // Files started from QTTabBar (Applications, command bars, ...), newest first.
         private bool ShowRecentFilesMenu() {
-            List<ToolStripItem> items = MenuUtility.CreateRecentFilesItems(menuitemExecuted_DropDownItemClicked, menuitemExecuted_ItemRightClicked);
+            List<ToolStripItem> items = MenuUtility.CreateRecentFilesItems(menuitemExecuted_DropDownItemClicked, menuitemExecuted_ItemRightClicked, Handle);
             if(items.Count == 0) {
                 QTUtility.SoundPlay();
                 return true;
@@ -7161,13 +7248,13 @@ namespace QTTabBarLib {
                 if((!flag || (ContextMenuedTab == CurrentTab)) && CurrentTab.TabLocked)
                 {
                     QTUtility2.log("Clone Tab Button1");
-                    CloneTabButton(CurrentTab, targetPath, true, TabIndex());
+                    CloneTabButton(CurrentTab, targetPath, true, TabIndex(CurrentTab));
                     return;
                 }
                 if(flag && (ContextMenuedTab != CurrentTab)) {
                     if(ContextMenuedTab != null) {
                         if(ContextMenuedTab.TabLocked) {
-                            var index = TabIndex();
+                            var index = TabIndex(ContextMenuedTab);
                             // Add a tab when the condition is met
                             // tabControl1.TabPages.IndexOf(ContextMenuedTab) + 1
                             CloneTabButton(
@@ -7210,20 +7297,22 @@ namespace QTTabBarLib {
         }
 
         // Fix incorrect tab position when jumping to a preview directory
-        private int TabIndex()
+        private int TabIndex(QTabItem refTab)
         {
             var index = 1;
+            // Next to the tab being cloned; -1 (not found) lets CloneTabButton use AddInsertTab.
+            int refIndex = tabControl1.TabPages.IndexOf(refTab);
             if (Config.Tabs.NewTabPosition == TabPos.Rightmost)
             {
                 index = tabControl1.TabPages.Count;
             }
             else if (Config.Tabs.NewTabPosition == TabPos.Left)
             {
-                index = tabControl1.SelectedIndex - 1;
+                index = refIndex;
             }
             else if (Config.Tabs.NewTabPosition == TabPos.Right)
             {
-                index = tabControl1.SelectedIndex + 1;
+                index = refIndex == -1 ? -1 : refIndex + 1;
             }
             else
             {
@@ -8262,7 +8351,7 @@ namespace QTTabBarLib {
         /**
          * Add to history directory
          */
-        protected void AddToHistory(QTabItem closingTab)
+        protected void AddToHistory(QTabItem closingTab, bool fSkipSync = false)
         {
             string currentPath = closingTab.CurrentPath;
             if ((Config.Misc.KeepHistory && !string.IsNullOrEmpty(currentPath)) && !IsSearchResultFolder(currentPath))
@@ -8272,8 +8361,12 @@ namespace QTTabBarLib {
                     currentPath = currentPath + "???" + closingTab.GetLogHash(true, 0);
                 }
                 StaticReg.ClosedTabHistoryList.Add(currentPath);
-                // On Windows 11 this may cause WindowsUtil.close to crash
-                InstanceManager.ButtonBarBroadcast(bbar => bbar.RefreshButtons(), true);
+                // fSkipSync: the caller syncs the button bars once for the whole batch.
+                if (!fSkipSync)
+                {
+                    // On Windows 11 this may cause WindowsUtil.close to crash
+                    InstanceManager.ButtonBarBroadcast(bbar => bbar.RefreshButtons(), true);
+                }
             }
         }
 
@@ -8302,7 +8395,7 @@ namespace QTTabBarLib {
                 return false;
             }
             lstActivatedTabs.Remove(closingTab);
-            AddToHistory(closingTab);
+            AddToHistory(closingTab, fSkipSync);
             tabControl1.TabPages.Remove(closingTab);
             closingTab.OnClose();
             if (closingTab != CurrentTab)
@@ -8386,6 +8479,11 @@ namespace QTTabBarLib {
                 TryCallButtonBar(bbar => bbar.RefreshButtons());
                 QTabItem.CheckSubTexts(tabControl1);
             }
+            if (Config.Misc.KeepHistory)
+            {
+                // The tabs above went to the closed history without a sync each: sync all button bars once.
+                InstanceManager.ButtonBarBroadcast(bbar => bbar.RefreshButtons(), true);
+            }
             if (tabControl1.TabCount > 0)
             {
                 tabControl1.SetRedraw(true);
@@ -8413,8 +8511,46 @@ namespace QTTabBarLib {
             }
         }
 
-        protected void CancelFailedTabChanging(string newPath)
+        // Set while CancelFailedTabChanging goes back from a locked tab: a failure there takes the
+        // usual way (the failing tab is closed), so the selection can't go back and forth for ever.
+        private bool fNowLeavingFailedTab;
+
+        // prevTab: the tab shown before this selection (CurrentTab before the selected tab took over).
+        protected void CancelFailedTabChanging(string newPath, QTabItem prevTab)
         {
+            // A locked tab whose folder can't be opened now (server asleep, drive unplugged) is kept:
+            // go back to the tab still shown, or, when there is none (it was just closed), to another
+            // opened tab. The locked tab is closed only when there is no tab to go to.
+            QTabItem failedTab = tabControl1.SelectedTab;
+            if (failedTab.TabLocked && !fNowLeavingFailedTab)
+            {
+                QTabItem backTab = FindTabToReturnTo(failedTab, prevTab);
+                if (backTab != null)
+                {
+                    while (lstActivatedTabs.Remove(failedTab))
+                    {
+                    }
+                    // Undo the failed tab's take-over (Navigate failed after it): the view still shows
+                    // prevTab's folder, or no tab's when prevTab is gone; selecting backTab sets it.
+                    CurrentTab = backTab == prevTab ? prevTab : null;
+                    fNowLeavingFailedTab = true;
+                    try
+                    {
+                        tabControl1.SelectTab(backTab);
+                    }
+                    finally
+                    {
+                        fNowLeavingFailedTab = false;
+                    }
+                    ShowMessageNavCanceled(newPath, false);
+                    return;
+                }
+                // No other tab can show a folder: close the window but keep the tabs, so the locked
+                // tab is saved with the others when the window closes instead of being lost.
+                ShowMessageNavCanceled(newPath, true);
+                WindowUtils.CloseExplorer(ExplorerHandle, 2);
+                return;
+            }
             if (!CloseTab(tabControl1.SelectedTab, true))
             {
                 if (tabControl1.TabCount == 1)
@@ -8451,6 +8587,39 @@ namespace QTTabBarLib {
                     ShowMessageNavCanceled(newPath, false);
                 }
             }
+        }
+
+        // Where CancelFailedTabChanging goes back to from failedTab: prevTab while it is open, else the
+        // most recently active opened tab, else any opened tab; null when there is none. An opened tab
+        // has an IDL; an unresolved start-up tab has none and could only fail the same way. Unlocked
+        // tabs come first: if going back fails too, that tab is closed, and a locked one shouldn't be.
+        private QTabItem FindTabToReturnTo(QTabItem failedTab, QTabItem prevTab)
+        {
+            if (prevTab != null && prevTab != failedTab && tabControl1.TabPages.Contains(prevTab))
+            {
+                return prevTab;
+            }
+            for (int pass = 0; pass < 2; pass++)
+            {
+                bool fLockedToo = pass == 1;
+                for (int i = lstActivatedTabs.Count - 1; i >= 0; i--)
+                {
+                    QTabItem tab = lstActivatedTabs[i];
+                    if (tab != failedTab && (fLockedToo || !tab.TabLocked) && tab.CurrentIDL != null &&
+                        tab.CurrentIDL.Length > 0 && tabControl1.TabPages.Contains(tab))
+                    {
+                        return tab;
+                    }
+                }
+                QTabItem any = tabControl1.TabPages.FirstOrDefault(
+                        t => t != failedTab && (fLockedToo || !t.TabLocked) && t.CurrentIDL != null &&
+                             t.CurrentIDL.Length > 0);
+                if (any != null)
+                {
+                    return any;
+                }
+            }
+            return null;
         }
 
         protected bool NavigateToPastSpecialDir(int hash)
@@ -8530,6 +8699,10 @@ namespace QTTabBarLib {
                     lstActivatedTabs.RemoveAt(0);
                 }
                 fNavigatedByTabSelection = NavigateToPastSpecialDir(CurrentTab.GetLogHash(true, 0));
+                if (!fNavigatedByTabSelection)
+                {
+                    NavigatedByCode = false; // nothing navigated; don't swallow the user's next navigation
+                }
                 if (pluginServer != null)
                 {
                     pluginServer.OnTabChanged(tabControl1.SelectedIndex, selectedTab.CurrentIDL, selectedTab.CurrentPath);
@@ -8554,9 +8727,10 @@ namespace QTTabBarLib {
                 {
                     if (!idlw.Available)
                     {
-                        CancelFailedTabChanging(currentPath);
+                        CancelFailedTabChanging(currentPath, CurrentTab);
                         return;
                     }
+                    QTabItem prevTab = CurrentTab;
                     CurrentTab = selectedTab;
                     while (lstActivatedTabs.Remove(CurrentTab))
                     {
@@ -8575,7 +8749,10 @@ namespace QTTabBarLib {
                         NowTabCloned = false;
                         if (ShellBrowser.Navigate(idlw) != 0)
                         {
-                            CancelFailedTabChanging(currentPath);
+                            // Cleared before CancelFailedTabChanging, which may select a tab that sets them again.
+                            NavigatedByCode = false;
+                            fNavigatedByTabSelection = false;
+                            CancelFailedTabChanging(currentPath, prevTab);
                             return;
                         }
                     }
@@ -8767,8 +8944,9 @@ System.NullReferenceException: Object reference not set to an instance of an obj
             clipPath = clipPath.Trim().Trim(new char[] { ' ', '"' });
             string[] pathArr = { "a:\\", "b:\\", "c:\\", "d:\\", "e:\\", "f:\\", "g:\\", "h:\\", "i:\\" };
             bool blockSelecting = false, fForceNew = true;
+            int probed = QTUtility2.ProbeClipboardPath(clipPath);
             // If the clipboard contains a file path that exists, open its parent (or root) directory
-            if (File.Exists(clipPath))
+            if (probed == 1)
             {
                 try
                 {
@@ -8794,7 +8972,7 @@ System.NullReferenceException: Object reference not set to an instance of an obj
                     openDefault();
                 }
             }
-            else if (Directory.Exists(clipPath)) // If the clipboard is directly a directory, open it as a tab
+            else if (probed == 2) // If the clipboard is directly a directory, open it as a tab
             {
                 try
                 {
@@ -8832,8 +9010,10 @@ System.NullReferenceException: Object reference not set to an instance of an obj
             using (IDLWrapper wrapper = new IDLWrapper(Config.Window.DefaultLocation))
             {
                 QTUtility2.log("tabControl1_PlusButtonClicked others default " + Config.Window.DefaultLocation);
-                OpenNewTab(wrapper, false, true);
-                isOpend = true;
+                // OpenNewTab also returns false when it opened a Control Panel page in a window of
+                // its own (OpenWindowApart): that is no failure, so no This PC tab then.
+                isOpend = OpenNewTab(wrapper, false, true)
+                        || (wrapper.Available && QTUtility2.IsControlPanelPath(wrapper.Path));
             }
 
             if (!isOpend)

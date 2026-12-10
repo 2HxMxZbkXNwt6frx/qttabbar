@@ -100,11 +100,16 @@ namespace QTTabBarLib {
                 SetVisibleSetting(true);
                 return;
             }
+            // CloseDW hides the bar too; that one never counts. A started Timer is rooted until
+            // stopped, and the window's thread may end before it ticks: Dispose stops it.
+            if(fClosedDW) return;
+            if(hideCheckTimer != null) hideCheckTimer.Dispose();
             IntPtr frame = FrameHandle;
-            Timer timer = new Timer { Interval = 1000 };
+            Timer timer = hideCheckTimer = new Timer { Interval = 1000 };
             timer.Tick += (sender, e) => {
                 timer.Stop();
                 timer.Dispose();
+                if(hideCheckTimer == timer) hideCheckTimer = null;
                 if(!IsDisposed && frame != IntPtr.Zero && PInvoke.IsWindow(frame) && PInvoke.IsWindowVisible(frame) && !Visible) {
                     SetVisibleSetting(false);
                 }
@@ -112,10 +117,39 @@ namespace QTTabBarLib {
             timer.Start();
         }
 
+        private Timer hideCheckTimer;
+
+        protected override void Dispose(bool disposing) {
+            if(disposing && hideCheckTimer != null) {
+                hideCheckTimer.Dispose();
+                hideCheckTimer = null;
+            }
+            base.Dispose(disposing);
+        }
+
         private static void SetVisibleSetting(bool visible) {
             if(Config.CmdBars.VerticalBarVisible == visible) return;
             Config.CmdBars.VerticalBarVisible = visible;
-            ConfigManager.WriteConfig();
+            try {
+                // Only this value: a full WriteConfig would put back this process's copy of the buttons.
+                using(RegistryKey key = Registry.CurrentUser.CreateSubKey(RegConst.Root + RegConst.Config + "CmdBars")) {
+                    key.SetValue("VerticalBarVisible", visible ? 1 : 0);
+                }
+                // Other processes write the whole cmdbars category when their buttons change
+                // (CommandBarBand.Save) and open new windows by their copy: keep it current.
+                InstanceManager.StaticBroadcast(() => ReadVisibleSetting());
+            }
+            catch(Exception ex) {   // may run from a timer tick: never let it reach Explorer's message loop
+                QTUtility2.MakeErrorLog(ex, "QTCommandBarVertical.SetVisibleSetting");
+            }
+        }
+
+        // The registry holds the latest VerticalBarVisible of any process (SetVisibleSetting writes it at once).
+        internal static void ReadVisibleSetting() {
+            using(RegistryKey key = Registry.CurrentUser.OpenSubKey(RegConst.Root + RegConst.Config + "CmdBars")) {
+                object value = key == null ? null : key.GetValue("VerticalBarVisible");
+                if(value is int) Config.CmdBars.VerticalBarVisible = (int)value != 0;
+            }
         }
 
         // Shows the bar in a window (no-op when it is already shown).

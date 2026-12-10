@@ -376,6 +376,8 @@ namespace QTTabBarLib {
         public void ItemsClearVirtual() {
             Items.Clear();
             DisposeVirtual(false);
+            // Virtual scrolling moves items without OnItemAdded/OnItemRemoved, so stale ones remain.
+            lstQMIResponds.Clear();
         }
 
         protected override void OnClosing(ToolStripDropDownClosingEventArgs e) {
@@ -460,6 +462,11 @@ namespace QTTabBarLib {
 
         protected override void OnItemRemoved(ToolStripItemEventArgs e) {
             if(!fBlockItemAddRemove) {
+                // An item that leaves the menu (removed or disposed) leaves its reorder group too;
+                // the moves of reordering and virtual scrolling are blocked and keep it.
+                foreach(List<ToolStripItem> group in MenuItemGroups.Values) {
+                    group.RemoveAll(item => item == e.Item);
+                }
                 base.OnItemRemoved(e);
             }
         }
@@ -473,7 +480,13 @@ namespace QTTabBarLib {
                         }
                         CancelClosingAncestors(true, false);
                         ItemRightClickedEventArgs args = new ItemRightClickedEventArgs(item, true, PointToScreen(new Point(item.Bounds.X, item.Bounds.Y + item.Height)));
-                        ItemRightClicked(this, args);
+                        try {
+                            ItemRightClicked(this, args);
+                        }
+                        catch(Exception ex) {
+                            // Otherwise fCancelClosingAncestors stays set and the menus never close.
+                            QTUtility2.MakeErrorLog(ex, "ItemRightClicked");
+                        }
                         CancelClosingAncestors(false, (args.HRESULT != 0xffff) && (args.HRESULT != 0xfffd));
                         break;
                     }
@@ -564,7 +577,12 @@ namespace QTTabBarLib {
                         }
                         CancelClosingAncestors(true, false);
                         ItemRightClickedEventArgs args = new ItemRightClickedEventArgs(itemAt, false, e.Location);
-                        ItemRightClicked(this, args);
+                        try {
+                            ItemRightClicked(this, args);
+                        }
+                        catch(Exception ex) {
+                            QTUtility2.MakeErrorLog(ex, "ItemRightClicked");
+                        }
                         CancelClosingAncestors(false, (args.HRESULT != 0xffff) && (args.HRESULT != 0xfffd));
                     }
                 }

@@ -34,11 +34,27 @@ namespace QTTabBarLib {
 
 
         // TODO: this is absent from Quizo's sources.  Figure out why.
-        private static void AddChildrenOnOpening(DirectoryMenuItem parentItem) {
+        // Returns false when the folder could not be listed.
+        private static bool AddChildrenOnOpening(DirectoryMenuItem parentItem) {
             bool fTruncated;
             DirectoryInfo info = new DirectoryInfo(parentItem.Path);
             EventPack eventPack = parentItem.EventPack;
-            foreach(DirectoryInfo info2 in info.GetDirectories()
+            DirectoryInfo[] dirs;
+            FileInfo[] files;
+            try {
+                dirs = info.GetDirectories();
+                files = info.GetFiles();
+            }
+            catch(UnauthorizedAccessException) {
+                return false;   // e.g. C:\PerfLogs in a non-elevated Explorer: the submenu stays empty
+            }
+            catch(IOException) {
+                return false;   // folder deleted, drive removed or share offline
+            }
+            catch(System.Security.SecurityException) {
+                return false;
+            }
+            foreach(DirectoryInfo info2 in dirs
                     .Where(info2 => (info2.Attributes & FileAttributes.Hidden) == 0)) {
                 string text = QTUtility2.MakeNameEllipsis(info2.Name, out fTruncated);
                 DropDownMenuReorderable reorderable = new DropDownMenuReorderable(null);
@@ -61,7 +77,7 @@ namespace QTTabBarLib {
                 item.DoubleClick += eventPack.DirDoubleClickEventHandler;
                 parentItem.DropDownItems.Add(item);                
             }
-            foreach(FileInfo info3 in info.GetFiles()
+            foreach(FileInfo info3 in files
                     .Where(info3 => (info3.Attributes & FileAttributes.Hidden) == 0)) {
                 string fileNameWithoutExtension;
                 string ext = info3.Extension.ToLower();
@@ -85,6 +101,7 @@ namespace QTTabBarLib {
                 }
                 parentItem.DropDownItems.Add(item2);
             }
+            return true;
         }
 
         public static List<ToolStripItem> CreateAppLauncherItems(IntPtr hwndParent, ShellBrowserEx shellBrowser, bool fReorderEnabled, ItemRightClickedEventHandler rightClickHandler, EventHandler dirDoubleClickEvent, bool fFromTaskBar) {
@@ -147,7 +164,15 @@ namespace QTTabBarLib {
             catch {
             }
             MenuItemArguments mia = new MenuItemArguments(app, shellBrowser, MenuGenre.Application);
-            if(path.StartsWith(@"\\") || path.StartsWith("::") || !Directory.Exists(path)) {
+            // Network paths (UNC or mapped drives) are not checked: with the server offline,
+            // Directory.Exists blocks the UI thread until the SMB timeout on every open.
+            // UNC paths stay plain items, as before. On a mapped drive a path with no extension
+            // is taken for a folder, and the share is first read when its submenu opens.
+            bool fNetwork = QTUtility2.IsNetworkPath(path);
+            bool fFolder = fNetwork
+                    ? !path.StartsWith(@"\\") && Path.GetExtension(path).Length == 0
+                    : !path.StartsWith("::") && Directory.Exists(path);
+            if(!fFolder) {
                 mia.Target = MenuTarget.File;
                 QMenuItem item = new QMenuItem(app.Name, mia) { Name = app.Name };
                 item.SetImageReservationKey(path, Path.GetExtension(path));
@@ -169,7 +194,7 @@ namespace QTTabBarLib {
                     Path = path,
                     MenuItemArguments = mia,
                     EventPack = ep,
-                    ModifiedDate = Directory.GetLastWriteTime(path),
+                    ModifiedDate = fNetwork ? default(DateTime) : Directory.GetLastWriteTime(path),   // network: read on first open
                     DropDown = reorderable,
                     DoubleClickEnabled = true
                 };
@@ -206,7 +231,7 @@ namespace QTTabBarLib {
         // files becomes a submenu (its own drop-down, so it gets the handlers too), followed by
         // the files of no category; without handlers, or with one group only, a flat list.
         public static List<ToolStripItem> CreateRecentFilesItems(ToolStripItemClickedEventHandler onClick = null,
-                ItemRightClickedEventHandler onRightClick = null) {
+                ItemRightClickedEventHandler onRightClick = null, IntPtr messageParent = default(IntPtr)) {
             List<ToolStripItem> ret = new List<ToolStripItem>();
             List<string> toRemove = new List<string>();
             List<RecentFiles.Category> categories = RecentFiles.Categories;
@@ -238,6 +263,7 @@ namespace QTTabBarLib {
                 if(groups[i].Count == 0) continue;
                 DropDownMenuReorderable dropDown = new DropDownMenuReorderable(null);
                 dropDown.ReorderEnabled = false;
+                dropDown.MessageParent = messageParent;   // for the shell menu's Send to / Open with
                 dropDown.ImageList = QTUtility.ImageListGlobal;
                 dropDown.ItemClicked += onClick;
                 if(onRightClick != null) dropDown.ItemRightClicked += onRightClick;
@@ -349,20 +375,42 @@ namespace QTTabBarLib {
             }
         }
 
+        // Directory.GetLastWriteTime gives 1601 for a missing folder, but throws for a share
+        // that is offline or a path that is denied.
+        private static bool TryGetLastWriteTime(string path, out DateTime lastWriteTime) {
+            try {
+                lastWriteTime = Directory.GetLastWriteTime(path);
+                return true;
+            }
+            catch(IOException) {
+            }
+            catch(UnauthorizedAccessException) {
+            }
+            lastWriteTime = default(DateTime);
+            return false;
+        }
+
         private static void realDirectory_DropDownOpening(object sender, EventArgs e) {
             DirectoryMenuItem parentItem = (DirectoryMenuItem)sender;
+            DateTime lastWriteTime;
             if(!parentItem.OnceOpened) {
                 parentItem.OnceOpened = true;
                 parentItem.DropDown.SuspendLayout();
                 parentItem.DropDownItems[0].Dispose();
-                AddChildrenOnOpening(parentItem);
+                // A folder on a mapped drive was built without reading its date (ModifiedDate unset).
+                if(AddChildrenOnOpening(parentItem) && parentItem.ModifiedDate == default(DateTime) &&
+                        TryGetLastWriteTime(parentItem.Path, out lastWriteTime)) {
+                    parentItem.ModifiedDate = lastWriteTime;
+                }
                 parentItem.DropDown.ResumeLayout();
                 if(!QTUtility.IsXP) {
                     parentItem.DropDown.BringToFront();
                 }
             }
             else {
-                DateTime lastWriteTime = Directory.GetLastWriteTime(parentItem.Path);
+                if(!TryGetLastWriteTime(parentItem.Path, out lastWriteTime)) {
+                    return;     // share went offline: keep what the submenu shows
+                }
                 if(parentItem.ModifiedDate != lastWriteTime) {
                     parentItem.DropDown.SuspendLayout();
                     parentItem.ModifiedDate = lastWriteTime;
@@ -416,10 +464,14 @@ namespace QTTabBarLib {
             if(!QTUtility.IsXP) {
                 for(int k = 0; k < g.Paths.Count; k++) {
                     string imageKey = QTUtility.GetImageKey(g.Paths[k], null);
-                    IntPtr hbitmap = ((Bitmap)QTUtility.ImageListGlobal.Images[imageKey]).GetHbitmap(Color.Black);
-                    if(hbitmap != IntPtr.Zero) {
-                        list.Add(hbitmap);
-                        PInvoke.SetMenuItemBitmaps(menu.Handle, k, 0x400, hbitmap, IntPtr.Zero);
+                    // A missing path gets "noimage", which is not in the image list; the indexer returns a copy.
+                    using(Bitmap image = QTUtility.ImageListGlobal.Images[imageKey] as Bitmap) {
+                        if(image == null) continue;
+                        IntPtr hbitmap = image.GetHbitmap(Color.Black);
+                        if(hbitmap != IntPtr.Zero) {
+                            list.Add(hbitmap);
+                            PInvoke.SetMenuItemBitmaps(menu.Handle, k, 0x400, hbitmap, IntPtr.Zero);
+                        }
                     }
                 }
             }

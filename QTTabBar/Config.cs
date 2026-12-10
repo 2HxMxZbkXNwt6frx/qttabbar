@@ -1172,10 +1172,9 @@ namespace QTTabBarLib {
         }
 
         public static void UpdateConfig(bool fBroadcast = true) {
-            QTUtility.TextResourcesDic = Config.Lang.UseLangFile && File.Exists(Config.Lang.LangFile)
+            QTUtility.SetTextResources(Config.Lang.UseLangFile && File.Exists(Config.Lang.LangFile)
                     ? QTUtility.ReadLanguageFile(Config.Lang.LangFile)
-                    : null;
-            QTUtility.ValidateTextResources();
+                    : null);
             StaticReg.ClosedTabHistoryList.MaxCapacity = Config.Misc.TabHistoryCount;
             StaticReg.ExecutedPathsList.MaxCapacity = RecentFiles.Capacity;
             RecentFiles.Trim();
@@ -1184,6 +1183,7 @@ namespace QTTabBarLib {
             PluginManager.RefreshPlugins();
             InstanceManager.LocalTabBroadcast(tabbar => tabbar.RefreshOptions());
             QTDesktopTool.OnConfigUpdated();
+            CommandBarBand.RebuildAll();   // buttons are bound by index into Config.CmdBars
             if(fBroadcast) {
                 // SyncTaskBarMenu(); todo
                 InstanceManager.StaticBroadcast(() => {
@@ -1194,7 +1194,8 @@ namespace QTTabBarLib {
         }
 
         // DesktopOnly: just the desktop menu's settings, which its own menu changes in another process.
-        public static void ReadConfig(bool DesktopOnly = false) {
+        // Category: just that category (a Config property name, e.g. "cmdbars").
+        public static void ReadConfig(bool DesktopOnly = false, string Category = null) {
             try
             {
                 const string RegPath = RegConst.Root + RegConst.Config;
@@ -1202,6 +1203,7 @@ namespace QTTabBarLib {
                 var categories =
                     from categoryProperty in typeof(Config).GetProperties()
                     where DesktopOnly ? categoryProperty.Name == "desktop" : categoryProperty.CanWrite
+                    where Category == null || categoryProperty.Name == Category
                     let categoryType = categoryProperty.PropertyType
                     let categoryObject = categoryProperty.GetValue(LoadedConfig, null)
                     select new {
@@ -1343,13 +1345,14 @@ namespace QTTabBarLib {
             }
         }
 
-        public static void WriteConfig(bool DesktopOnly = false) {
+        public static void WriteConfig(bool DesktopOnly = false, string Category = null) {
             const string RegPath = RegConst.Root + RegConst.Config;
             QTUtility2.log("WriteConfig " + RegPath);
             //Returns details of setting properties from all categories, or only Desktop category
             var settings =
                 from categoryProperty in typeof(Config).GetProperties()
                 where DesktopOnly ? categoryProperty.Name == "desktop" : categoryProperty.CanWrite
+                where Category == null || categoryProperty.Name == Category
                 let categoryType = categoryProperty.PropertyType
                 let categoryObject = categoryProperty.GetValue(LoadedConfig,null)
                 from settingProperty in categoryType .GetProperties()

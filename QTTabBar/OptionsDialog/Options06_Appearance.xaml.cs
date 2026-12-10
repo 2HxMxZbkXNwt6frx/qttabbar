@@ -59,8 +59,9 @@ namespace QTTabBarLib {
                 cmbDesktopOpacity.Items.Add(new ComboBoxItem { Content = percent + "%", Tag = percent * 255 / 100 });
             }
             // 2048 skin files carry their sizing margin in the name: "..._{1, 1, 1, 1}.png".
-            System.ComponentModel.DependencyPropertyDescriptor.FromProperty(FileFolderEntryBox.SelectedPathProperty, typeof(FileFolderEntryBox))
-                    .AddValueChanged(ffbDesktopTitleImage, (sender, e) => {
+            System.ComponentModel.DependencyPropertyDescriptor dpdTitleImage =
+                    System.ComponentModel.DependencyPropertyDescriptor.FromProperty(FileFolderEntryBox.SelectedPathProperty, typeof(FileFolderEntryBox));
+            EventHandler onTitleImageChanged = (sender, e) => {
                         string path = ffbDesktopTitleImage.SelectedPath;
                         if(string.IsNullOrEmpty(path)) return;
                         chkDesktopTitleImage.IsChecked = true;
@@ -70,7 +71,10 @@ namespace QTTabBarLib {
                             mcbDesktopTitleMargin.Value = new System.Windows.Forms.Padding(int.Parse(m.Groups[1].Value),
                                     int.Parse(m.Groups[2].Value), int.Parse(m.Groups[3].Value), int.Parse(m.Groups[4].Value));
                         }
-                    });
+                    };
+            dpdTitleImage.AddValueChanged(ffbDesktopTitleImage, onTitleImageChanged);
+            // The descriptor is cached statically; without this it keeps every closed dialog alive.
+            Dispatcher.ShutdownStarted += (sender, e) => dpdTitleImage.RemoveValueChanged(ffbDesktopTitleImage, onTitleImageChanged);
         }
 
         private static readonly int[] DesktopOpacities = { 100, 95, 90, 85, 80, 70, 60 };

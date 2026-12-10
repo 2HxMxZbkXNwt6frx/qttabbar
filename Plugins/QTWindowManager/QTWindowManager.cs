@@ -40,6 +40,8 @@ namespace QuizoPlugins {
         private string startingPreset = String.Empty;
 
         private  int RES_COUNT = 15;
+        // Shortcut slots before the presets: ResStrs[0..14] actions + ResStrs[15] ("Window manager").
+        private const int PRESET_SHORTCUT_OFFSET = 16;
         private const uint SWP_NOSIZE = 0x0001;
         private const uint SWP_NOMOVE = 0x0002;
         private const uint SWP_NOZORDER = 0x0004;
@@ -88,15 +90,13 @@ namespace QuizoPlugins {
                 ResStrs = Resource.ResStrs_zh.Split(new char[] { ';' });
             else
                 ResStrs = Resource.ResStrs.Split(new char[] { ';' });
-            RES_COUNT = ResStrs.Length;
+            actions = new string[PRESET_SHORTCUT_OFFSET + dicPresets.Count];
 
-            actions = new string[RES_COUNT + dicPresets.Count];
-
-            for(int i = 0; i < RES_COUNT; i++) {
+            for(int i = 0; i < PRESET_SHORTCUT_OFFSET; i++) {
                 actions[i] = ResStrs[i];
             }
 
-            int iPresets = RES_COUNT;
+            int iPresets = PRESET_SHORTCUT_OFFSET;
             foreach(string name in dicPresets.Keys) {
                 actions[iPresets++] = name;
             }
@@ -595,7 +595,7 @@ namespace QuizoPlugins {
         private void DoPresets(int index) {
             int i = 0;
             foreach(Rectangle rct in dicPresets.Values) {
-                if(i == index - RES_COUNT) {
+                if(i == index - PRESET_SHORTCUT_OFFSET) {
                     DoPresetsCore(rct);
                     return;
                 }

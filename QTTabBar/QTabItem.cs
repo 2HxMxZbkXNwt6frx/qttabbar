@@ -38,7 +38,9 @@ namespace QTTabBarLib {
         [ThreadStatic] private static StringFormat sfMeasure;
         [ThreadStatic] private static Font font;
         [ThreadStatic] private static Font fontSubText;
-        private static RectangleF rctMeasure = new RectangleF(0f, 0f, 512f, 50f);
+        // Wider than any title: GDI+ trims (Trimming=Character) at the box's edge, so a narrower
+        // box under-measures long titles and the scrolling title never shows its end.
+        private static RectangleF rctMeasure = new RectangleF(0f, 0f, 32767f, 50f);
         
         // ±êÇ©×ÖÌå
         public static Font TabFont {
@@ -73,6 +75,12 @@ namespace QTTabBarLib {
         private string titleText;
         [NonSerialized]
         private QTabControl Owner;
+        [NonSerialized]
+        private bool fClosed;
+
+        internal bool IsClosed {
+            get { return fClosed; }
+        }
         
         // Auto-props
         public List<LogData> Branches { get; private set; }
@@ -437,6 +445,7 @@ namespace QTTabBarLib {
         }
 
         public void OnClose() {
+            fClosed = true;
             if(Closed != null) {
                 Closed(null, EventArgs.Empty);
                 Closed = null;
