@@ -120,6 +120,7 @@
     <Compile Include="ActionDelayer.cs" />
     <Compile Include="AppsManager.cs" />
     <Compile Include="AutoLoader.cs" />
+    <Compile Include="ClassicToolbarPatch.cs" />
     <Compile Include="CommandBars\CommandBarBand.cs">
       <SubType>UserControl</SubType>
     </Compile>

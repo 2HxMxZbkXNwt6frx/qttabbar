@@ -60,6 +60,8 @@ namespace QTTabBarLib {
         // Runs the menu in this process, which must own the desktop. Once per process.
         internal static void StartHere() {
             if(Interlocked.Exchange(ref started, 1) != 0) return;
+            // The shell process hosts most folder windows: patch it before the first one opens.
+            ClassicToolbarPatch.Apply();
             Thread thread = new Thread(() => {
                 try {
                     QTDesktopTool tool = new QTDesktopTool();

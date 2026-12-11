@@ -68,6 +68,15 @@ namespace QTTabBarLib {
 
             if (explorer != null && Process.GetCurrentProcess().ProcessName.ToLower() != "iexplore")
             {
+                // Windows 11 26300.10248 stopped creating the classic toolbar; see ClassicToolbarPatch.
+                // Windows created just before the patch have none and are reopened once shown. The one
+                // that applied it certainly has none: the new window does the rest, so its tab bar still
+                // sees the first start after an install (ActivateIt below).
+                int patch = ClassicToolbarPatch.Apply();
+                if(patch != ClassicToolbarPatch.NotApplied && ClassicToolbarPatch.AppliedRecently) {
+                    ClassicToolbarPatch.ReopenIfNoToolbar(explorer);
+                }
+                if(patch == ClassicToolbarPatch.AppliedNow && !ClassicToolbarPatch.IsControlPanelHost) return 0;
                 QTUtility2.log("QTTabBar AutoLoader SetSite ActivateIt ");
                 // QTUtility2.flog("QTTabBar AutoLoader SetSite ActivateIt ");
                 ActivateIt();
